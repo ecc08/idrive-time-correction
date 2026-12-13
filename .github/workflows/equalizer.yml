@@ -1,5 +1,6 @@
 name: Equalizer DSP
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'apps/equalizer/**'

@@ -1,5 +1,6 @@
 name: CarPlay Native PCM Prototype
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'experiments/carplay_alsa/**'
