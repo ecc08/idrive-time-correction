@@ -54,14 +54,18 @@ int main(int argc, char **argv) {
     assert(pthread_attr_setstacksize(&a, 128 * 1024) == 0);   /* 32 KiB of it is the filter's thread-local buffer */
     assert(pthread_create(&t, &a, audio, NULL) == 0); pthread_join(t, NULL);
     for (int i = 0; i < 4000; ++i) assert(!memcmp(out + 2 * i, in + 2 * i, 4));                 /* before: untouched */
-    const double level = pow(10, -MGU_ALIGN_HEADROOM_DB / 20);
-    int worst = 0;
-    for (int i = 12000; i < 60000; ++i) {                                                        /* left 144, right 96 samples late */
-        const int l = abs(out[2 * i] - (int)lround(in[2 * (i - 144)] * level)), r = abs(out[2 * i + 1] - (int)lround(in[2 * (i - 96) + 1] * level));
-        if (l > worst) worst = l;
-        if (r > worst) worst = r;
+    /* Reference: the same settings from the start, one uninterrupted run (test_align.c checks that math). */
+    static int16_t ref[N * 2]; static MguEqDsp d;
+    MguEqConfig c; mgu_eq_defaults(&c); c.enabled = 1; c.align.enabled = 1; c.align.high_us[0] = 3000; c.align.high_us[1] = 2000;
+    assert(mgu_eq_init(&d, 48000, 2, &c) == 0);
+    for (int i = 0; i < N; i += 1000) assert(mgu_eq_process_s16le(&d, in + 2 * i, ref + 2 * i, 1000) == 0);
+    int worst = 0, sides = 0;
+    for (int i = 12000; i < 60000; ++i) {
+        for (int ch = 0; ch < 2; ++ch) { const int e = abs(out[2 * i + ch] - ref[2 * i + ch]); if (e > worst) worst = e; }
+        const int e = abs(out[2 * i] - out[2 * (i - 48) + 1]); if (e > sides) sides = e;        /* left exactly 48 samples after right */
     }
-    printf("delays through the filter: largest error %d of 9000\n", worst); assert(worst <= 12);
+    printf("through the filter: largest difference %d to the reference, %d between the sides (of 9000)\n", worst, sides);
+    fflush(stdout); assert(worst <= 1 && sides <= 1);
     for (int i = 85000; i < N; ++i) assert(!memcmp(out + 2 * i, in + 2 * i, 4));                 /* after switch-off: untouched */
     puts("PASS: time correction in the CarPlay filter, short writes, small stack, switch-off");
     return 0;
