@@ -5,7 +5,9 @@
       "id": "equalizer",
       "kind": "app",
       "title": "Time Correction",
-      "version": "0.9.0",
+      "description": "Lines up your speakers and subwoofer for the driver's seat. Delay the left or right side, match the subs to the front, and set the crossover while the music plays. Shows every delay in inches. Works with CarPlay music only, not radio, Bluetooth or USB. Experimental: set it up while parked. Based on Equalizer DSP by NamelsMissing (GPL-3.0).",
+      "author": "ecc08, based on NamelsMissing",
+      "version": "0.9.1",
       "path": "apps/equalizer",
       "icon": "icon.png",
       "mguHmi": [
@@ -14,7 +16,7 @@
       "requires": {
         "idrive7-renderd": "2.1.6",
         "mgu-inputgate": "1.0.0",
-        "mgu-equalizer-dsp": "0.6.0"
+        "mgu-equalizer-dsp": "0.6.1"
       },
       "build": {
         "python": "tools/build_store_app.py",
@@ -29,7 +31,9 @@
       "id": "mgu-equalizer-dsp",
       "kind": "tool",
       "title": "Time Correction audio service",
-      "version": "0.6.0",
+      "description": "Background helper for Time Correction. It applies your delays to CarPlay music and disconnects itself if CarPlay crashes. Installed with the app; do not remove it while you use Time Correction. Based on work by NamelsMissing (GPL-3.0).",
+      "author": "ecc08, based on NamelsMissing",
+      "version": "0.6.1",
       "path": "native/equalizer-dsp",
       "mguHmi": [
         "ID7"

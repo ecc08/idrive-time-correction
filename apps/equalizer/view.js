@@ -32,8 +32,8 @@ function draw(r, t, s, a) {
         const inch = (us) => (Math.abs(us) * 0.0135).toFixed(1) + ' in', num = (us) => (us / 1000).toFixed(2);
         // ---- Status: one line that says what is heard now; tapping a problem leads to its tab ----
         const tripped = cp && cp.autoOffAt && !cp.enabled;
-        const state = !s.dspOnline ? ['The audio service is not answering', 2] : tripped ? ['Safety check switched the filter off on ' + cp.autoOffAt.slice(0, 10) + ': ' + cp.reason.replace('Switched off automatically: ', ''), 1]
-            : !filter ? ['Not playing yet: the CarPlay filter is off', 1]
+        const state = !s.dspOnline ? ['The audio service is not answering', 2] : tripped ? ['Safety check disconnected the app on ' + cp.autoOffAt.slice(0, 10) + ': ' + cp.reason.replace('Switched off automatically: ', ''), 1]
+            : !filter ? ['Not playing yet: the app is not connected to CarPlay', 1]
             : !on ? ['Time correction is off: you hear the original timing', 0] : ['Time correction is playing in CarPlay music', 0];
         const warn = state[1] > 0;
         r.roundRect(44, 50, 1514, 44, 12, warn ? '#3a2a12' : running ? '#10283c' : '#0e1724');
@@ -97,13 +97,13 @@ function draw(r, t, s, a) {
     } else if (s.page === 1) {
         const cp = s.dspStatus && s.dspStatus.carplay, f = cp && cp.filter;
         panel(44, 92, 760, 330); panel(828, 92, 730, 330);
-        text('CARPLAY FILTER', 73, 136, 23, DIM, { spacing: 1 });
-        const phase = !cp ? 'Audio service missing' : cp.busy ? 'Switching …' : { active: 'Active', starting: 'Starting …', pending: 'Waiting for restart', error: 'Error', off: 'Off' }[cp.phase] || cp.phase;
-        const secs = f && f.rate ? Math.round(f.processed_frames / f.rate) + ' s filtered · ' + Math.round(f.bypassed_frames / f.rate) + ' s bypassed' : '--';
-        const check = !cp ? '--' : cp.autoOffAt ? 'SWITCHED OFF BY SAFETY CHECK' : !cp.enabled ? 'Off' : cp.bootAttempts ? 'Checking · start ' + cp.bootAttempts + ' of ' + cp.maxBootAttempts : 'No problems so far';
-        [['State', cp && cp.enabled ? 'On · ' + phase : phase], ['Safety check', check],
-         ['Filter in CarPlay', cp && cp.phase === 'active' ? 'Loaded (PID ' + cp.pid + ')' : 'Not loaded'],
-         ['Music', f ? (f.armed ? 'DSP active · ' : 'Bypass · ') + (f.rate ? f.rate / 1000 + ' kHz' : 'not playing') : '--'], ['Run time', secs],
+        text('CONNECTION TO CARPLAY', 73, 136, 23, DIM, { spacing: 1 });
+        const phase = !cp ? 'Audio service missing' : cp.busy ? 'Switching …' : { active: 'Connected', starting: 'Connecting …', pending: 'Waiting for restart', error: 'Error', off: 'Not connected' }[cp.phase] || cp.phase;
+        const secs = f && f.rate ? Math.round(f.processed_frames / f.rate) + ' s corrected · ' + Math.round(f.bypassed_frames / f.rate) + ' s original' : '--';
+        const check = !cp ? '--' : cp.autoOffAt ? 'DISCONNECTED BY SAFETY CHECK' : !cp.enabled ? 'Off' : cp.bootAttempts ? 'Checking · start ' + cp.bootAttempts + ' of ' + cp.maxBootAttempts : 'No problems so far';
+        [['State', phase], ['Safety check', check],
+         ['Inside CarPlay', cp && cp.phase === 'active' ? 'Loaded (PID ' + cp.pid + ')' : 'Not loaded'],
+         ['Music', f ? (f.armed ? 'Corrected · ' : 'Original · ') + (f.rate ? f.rate / 1000 + ' kHz' : 'not playing') : '--'], ['Run time', secs],
          ['Processing per block', f && f.dsp_blocks ? (f.dsp_avg_us / 1000).toFixed(2) + ' ms average · ' + (f.dsp_max_us / 1000).toFixed(2) + ' ms max' : '--'],
          ['Applied / rejected', f ? f.applies + ' / ' + f.rejects : '--']].forEach((v, i) => {
             text(v[0], 73, 176 + i * 34, 21, DIM);
@@ -111,13 +111,13 @@ function draw(r, t, s, a) {
         });
         text('HOW IT WORKS', 856, 136, 23, DIM, { spacing: 1 });
         const note = cp && (cp.reason || cp.error || '').replace('Switched off automatically: ', '');
-        (note ? [note] : []).concat(['The filter is loaded before CarPlay at every start',
-            'and stays on until you switch it off.', 'Only on/off restarts CarPlay once (about 10 s).',
-            'Delay changes then act at once.', 'Calls, Siri and navigation are not touched. If',
-            'CarPlay crashes, the filter switches itself off.']).slice(0, 7).forEach((v, i) => text(fit(r, v, 672, 21), 856, 176 + i * 34, 21, i === 0 && note ? AMBER : DIM));
+        (note ? [note] : []).concat(['Connecting lets this app delay your CarPlay music.',
+            'It reconnects by itself every time the car starts.', 'Connecting restarts CarPlay once (about 10 s).',
+            'After that, delay changes act at once.', 'Calls, Siri and navigation are not touched. If',
+            'CarPlay crashes, the app disconnects itself.']).slice(0, 7).forEach((v, i) => text(fit(r, v, 672, 21), 856, 176 + i * 34, 21, i === 0 && note ? AMBER : DIM));
         const confirm = s.carplayConfirm && Date.now() - s.carplayConfirm.at < 8000;
-        button('carplay-toggle', 44, 435, 360, confirm ? 'Tap to confirm' : cp && cp.enabled ? 'Switch CarPlay filter off' : 'Switch CarPlay filter on', a.carplayToggle, !!(cp && cp.enabled) || confirm);
-        if (cp && cp.enabled && cp.phase !== 'active') button('carplay-activate', 420, 435, 300, 'Activate now', a.carplayActivate);
+        button('carplay-toggle', 44, 435, 360, confirm ? 'Tap to confirm' : cp && cp.enabled ? 'Disconnect from CarPlay' : 'Connect to CarPlay', a.carplayToggle, !!(cp && cp.enabled) || confirm);
+        if (cp && cp.enabled && cp.phase !== 'active') button('carplay-activate', 420, 435, 300, 'Connect now', a.carplayActivate);
         button('carplay-refresh', 736, 435, 240, 'Read status', a.carplayRefresh);
         text('Only while parked', 1000, 468, 20, DIM);
     } else {
@@ -125,8 +125,8 @@ function draw(r, t, s, a) {
         panel(44, 92, 760, 310); panel(828, 92, 730, 310);
         text('CONNECTION', 73, 136, 23, DIM, { spacing: 1 });
         [['App', s.version], ['Audio service', s.dspOnline ? 'Connected · ' + s.dspStatus.version : 'Not available'],
-         ['CarPlay filter', !cp ? '--' : cp.phase === 'active' ? 'Active' : cp.enabled ? 'On · ' + cp.phase : 'Off'],
-         ['Filter library', !cp ? '--' : cp.libraryPresent === false ? 'Missing' : 'Installed'],
+         ['CarPlay', !cp ? '--' : cp.phase === 'active' ? 'Connected' : 'Not connected'],
+         ['CarPlay add-on', !cp ? '--' : cp.libraryPresent === false ? 'Missing' : 'Installed'],
          ['Settings number', s.dspOnline ? s.dspStatus.revision : '--'], ['Radio / Bluetooth / USB', 'Not supported']].forEach((v, i) => {
             text(v[0], 73, 176 + i * 36, 21, DIM);
             text(fit(r, v[1], 400, 20), 774, 176 + i * 36, 20, WHITE, { align: 'right' });
@@ -142,6 +142,6 @@ function draw(r, t, s, a) {
     text(fit(r, s.status, 1490, 17), 44, 516, 17, s.busy ? AMBER : DIM);
     s.targets = targets; r.targets = focusTargets;
     const active = s.dspStatus && s.dspStatus.carplay && s.dspStatus.carplay.phase === 'active';
-    G.frame(r, t, s.tabs, s.page, [{ text: s.busy ? 'WORKING' : !s.dspOnline ? 'OFFLINE' : active ? 'FILTER ON' : 'FILTER OFF', color: active ? BLUE : DIM }]);
+    G.frame(r, t, s.tabs, s.page, [{ text: s.busy ? 'WORKING' : !s.dspOnline ? 'OFFLINE' : active ? 'CONNECTED' : 'NOT CONNECTED', color: active ? BLUE : DIM }]);
 }
 module.exports = { draw };

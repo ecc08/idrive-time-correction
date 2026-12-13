@@ -65,7 +65,7 @@ mgu.run({
             await write(align);
             const cp = s.dspStatus.carplay;
             message(!align.enabled ? 'Time correction OFF · settings are kept'
-                : cp && cp.phase === 'active' ? 'Time correction ON for CarPlay music' : 'Saved · switch on the filter in the CarPlay tab to hear it');
+                : cp && cp.phase === 'active' ? 'Time correction ON for CarPlay music' : 'Saved · connect in the CarPlay tab to hear it');
         }
         const timeGrid = (us, lo) => clamp(Math.round(Math.round(us / TIME_STEP_US) * TIME_STEP_US * 100) / 100, lo, DSP.ALIGN_MAX_US);
         function timePut(a, i, v) {
@@ -97,11 +97,11 @@ mgu.run({
                 return message('Tap again to confirm · CarPlay restarts, about 10 seconds without sound and picture');
             }
             s.carplayConfirm = null;
-            message('Switching the CarPlay filter ' + (action === 'disable' ? 'off' : 'on') + ' · CarPlay is restarting …');
+            message((action === 'disable' ? 'Disconnecting' : 'Connecting') + ' · CarPlay is restarting …');
             s.dspStatus = await dspRequest({ op: 'carplay', action }, Object.assign({}, dspOpts, { timeout: 60000 }));
             const cp = carplayStatus();
-            message(cp.phase === 'active' ? 'CarPlay filter active · delay changes now act at once'
-                : cp.enabled ? 'CarPlay filter on · ' + (cp.error || 'waiting') : 'CarPlay filter off · CarPlay runs unmodified');
+            message(cp.phase === 'active' ? 'Connected to CarPlay · delay changes now act at once'
+                : cp.enabled ? 'Connecting to CarPlay · ' + (cp.error || 'waiting') : 'Disconnected · CarPlay sounds like the original');
         }
         const carplayToggle = () => { const cp = carplayStatus(); return carplayRequest(cp && cp.enabled ? 'disable' : 'enable'); };
         async function refresh() { await readDsp(); await retireEq(); message(s.dspOnline ? 'Status read' : 'Audio service not available · check it in MGU Store'); }
@@ -114,7 +114,7 @@ mgu.run({
         function page(i) { s.page = (i + TABS.length) % TABS.length; labels(); kick(); }
         function labels() {
             const cp = carplayStatus();
-            [['BTN_APPLY', s.page === 0 ? 'Time correction on/off' : s.page === 1 ? cp && cp.enabled ? 'CarPlay filter off' : 'CarPlay filter on' : 'Save report'],
+            [['BTN_APPLY', s.page === 0 ? 'Time correction on/off' : s.page === 1 ? cp && cp.enabled ? 'Disconnect from CarPlay' : 'Connect to CarPlay' : 'Save report'],
              ['BTN_PAGE', 'Next tab'], ['BTN_REFRESH', 'Read status']].forEach((x) => ui.text(x[0], x[1]));
         }
         const actions = {

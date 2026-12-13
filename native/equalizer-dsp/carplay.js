@@ -158,7 +158,7 @@ class CarPlay {
         if (fs.existsSync(this.envFile())) fs.unlinkSync(this.envFile());
     }
     async preflight(unit) {
-        if (!this.libPath || !fs.existsSync(this.libPath)) throw new Error('Filter library missing: ' + this.libPath);
+        if (!this.libPath || !fs.existsSync(this.libPath)) throw new Error('CarPlay add-on file missing: ' + this.libPath);
         const user = unit.user || 'cia_13002', list = this.desiredPreload(unit);
         if (!/^[A-Za-z0-9_.\/ -]+$/.test(list) || !/^[A-Za-z0-9_-]+$/.test(user)) throw new Error('Unexpected characters in LD_PRELOAD');
         const r = await this.run('su', ['-s', '/bin/sh', user, '-c', "LD_BIND_NOW=1 LD_PRELOAD='" + list + "' /bin/ls /tmp >/dev/null"]);
@@ -207,8 +207,8 @@ class CarPlay {
         unit = await this.restart();
         const ok = await this.waitMapped(unit);
         if (!ok) {
-            await this.deactivate('Filter was not loaded in CarPlay · rolled back');
-            throw new Error('Filter was not loaded in CarPlay. CarPlay runs unmodified again.');
+            await this.deactivate('The app was not loaded in CarPlay · undone');
+            throw new Error('The app was not loaded in CarPlay. CarPlay runs unmodified again.');
         }
         this.pid = ok.pid; this.pidSince = Date.now(); this.filterPid = ok.pid; this.phase = 'active';
         this.log('CarPlay EQ active (' + why + '), pid ' + ok.pid);
@@ -251,7 +251,7 @@ class CarPlay {
         const dropEnv = () => { if (fs.existsSync(this.envFile())) fs.unlinkSync(this.envFile()); };
         if (!this.state.enabled) { dropEnv(); return 'off'; }
         if (this.state.bootAttempts >= this.o.maxBootAttempts) {
-            this.disableWith('Switched off automatically: CarPlay was not stable with the filter after two starts in a row.');
+            this.disableWith('Switched off automatically: CarPlay did not stay up for 2 minutes after two starts in a row.');
             dropEnv(); return 'guard';
         }
         const unit = await this.show();
@@ -278,7 +278,7 @@ class CarPlay {
             this.watchWaze();
         } else {
             this.phase = 'pending';
-            this.error = 'CarPlay runs without the filter · when parked, press Activate now (short restart)';
+            this.error = 'CarPlay started without this app · when parked, press Connect now';
         }
         return this.schedule();
     }
@@ -292,7 +292,7 @@ class CarPlay {
         this.state.bootAttempts = 0; this.state.shortTrips++; this.save(); return true;
     }
     activateNow() {
-        if (!this.state.enabled) return Promise.reject(new Error('The CarPlay filter is switched off'));
+        if (!this.state.enabled) return Promise.reject(new Error('The app is not connected to CarPlay'));
         return this.exclusive(() => this.activate('manual'));
     }
     disableWith(reason) {
@@ -335,7 +335,7 @@ class CarPlay {
         // The CarPlay process that had the filter is gone. A crash switches the
         // feature off at once (OnFailure may reboot the head unit right after).
         if (this.filterPid && FAIL_RESULTS.indexOf(unit.result) >= 0 && unit.pid !== this.filterPid) {
-            this.disableWith('Switched off automatically: CarPlay ended with the filter loaded (' + unit.result + ').');
+            this.disableWith('Switched off automatically: CarPlay crashed while connected (' + unit.result + ').');
             this.filterPid = 0;
             await this.deactivate().catch(() => {});
             return;
@@ -344,7 +344,7 @@ class CarPlay {
             // Restarted by someone else with an outdated env, or the library was
             // rejected. Never restart on our own: the app offers "Jetzt aktivieren".
             this.phase = 'pending';
-            this.error = 'CarPlay runs without the filter · when parked, press Activate now (short restart)';
+            this.error = 'CarPlay started without this app · when parked, press Connect now';
         }
     }
     filterStatus() {

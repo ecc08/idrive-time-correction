@@ -68,7 +68,7 @@ async function main() {
         assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'time-correction-diagnostics.json'))).app, 'time-correction');
         await press('BTN_PAGE'); await shot('time-playing');
         // ---- Tripped safety check and missing service are visible on the first tab ----
-        Object.assign(carplay, { enabled: false, phase: 'off', active: false, filter: null, autoOffAt: '2026-12-13T10:00:00.000Z', reason: 'Switched off automatically: CarPlay was not stable with the filter after two starts in a row.' });
+        Object.assign(carplay, { enabled: false, phase: 'off', active: false, filter: null, autoOffAt: '2026-12-13T10:00:00.000Z', reason: 'Switched off automatically: CarPlay did not stay up for 2 minutes after two starts in a row.' });
         await press('BTN_REFRESH'); await shot('time-tripped');
         offline = true; await press('BTN_REFRESH'); await shot('time-offline'); await tap('time-plus-0'); assert(/not connected/.test(hu.lastStatus));
         offline = false; await press('BTN_REFRESH'); await tap('time-plus-0'); near(align().leftUs, 1187.5);

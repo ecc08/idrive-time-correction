@@ -1,4 +1,4 @@
-# Time Correction 0.9.0
+# Time Correction 0.9.1
 
 See [TIME_CORRECTION.md](../../TIME_CORRECTION.md). The folder and ID are still called `equalizer` so that updates replace earlier versions.
 

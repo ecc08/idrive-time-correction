@@ -1,9 +1,9 @@
 {
   "id": "mgu-equalizer-dsp",
   "kind": "tool",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "title": "Time Correction audio service",
-  "description": "Parametric PCM equalizer (15 bands, peaking and shelving) for connected audio apps and, when switched on in the Equalizer app, for CarPlay music via a runtime-only CarPlay filter; the same filter mixes Active Sound engine audio into CarPlay music",
+  "description": "Background helper for Time Correction. It applies your delays to CarPlay music and disconnects itself if CarPlay crashes. Installed with the app; do not remove it while you use Time Correction. Based on work by NamelsMissing (GPL-3.0).",
   "mguHmi": [
     "ID7"
   ],

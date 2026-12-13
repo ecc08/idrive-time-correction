@@ -19,18 +19,22 @@ simulated CarPlay audio. Real CarPlay, the head unit's load and the sound in the
 ## First start (parked)
 
 1. Kicker gain down, volume low.
-2. Open Time Correction, go to **CarPlay**, and tap **Switch CarPlay filter on** twice. CarPlay restarts and is gone for about 10 seconds.
-3. Play music. The tab should show *Loaded* and *DSP active*. If the filter crashes CarPlay, it is meant to switch itself off.
+2. Open Time Correction, go to **CarPlay**, and tap **Connect to CarPlay** twice. CarPlay restarts and is gone for about 10 seconds.
+3. Play music. The tab should show *Connected* and *Corrected*. If CarPlay crashes, the app is meant to disconnect itself.
 4. Check a call, Siri and a navigation prompt before driving.
 
 ## Safety checks
 
-- A filter that does not load, or a CarPlay crash with the filter, switches the filter off.
+"Connected" means a small add-on is running inside CarPlay and applies your delays to the music.
+
+- If the add-on does not load, or CarPlay crashes while connected, the app disconnects itself.
 - So do two starts in a row where CarPlay did not run for 2 minutes. A normal short trip of 20 seconds or more does not count, up to five in a row.
-- When a check has switched the filter off, the Time tab shows an orange bar with the reason; tap it to open the CarPlay tab, and the CarPlay tab shows **Safety check: SWITCHED OFF BY SAFETY CHECK**. There is no pop-up outside the app.
+- When a check has disconnected the app, the Time tab shows an orange bar with the reason; tap it to open the CarPlay tab, and the CarPlay tab shows **Safety check: DISCONNECTED BY SAFETY CHECK**. There is no pop-up outside the app.
 - *Checking* means this start has not reached 2 minutes yet. *No problems so far* means no failed start is being counted.
 
-To undo everything: **Switch CarPlay filter off**, then uninstall the app and the DSP service in MGU Store.
+To reconnect, park and tap **Connect to CarPlay** twice. If it happens again, stop retrying and save a report in Diagnostics.
+
+To undo everything: **Disconnect from CarPlay**, then uninstall the app and the DSP service in MGU Store.
 
 ## Controls
 
