@@ -5,7 +5,7 @@
       "id": "equalizer",
       "kind": "app",
       "title": "Time Correction",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "path": "apps/equalizer",
       "icon": "icon.png",
       "mguHmi": [

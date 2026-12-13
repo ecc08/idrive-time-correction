@@ -58,13 +58,23 @@ async function main() {
         // ---- Time correction: opens first, every step is applied at once ----
         await shot('time-off');
         await target('time-toggle'); await wait(20); assert.equal(dsp.config.align.enabled, true); assert.equal(dsp.config.enabled, true);
-        await press('BTN_INC'); assert(Math.abs(dsp.config.align.leftUs - 20.83) < 0.01, 'one step = one sample');
-        await target('time-plus10'); await wait(20); await target('time-plus10'); await wait(20);
-        assert(Math.abs(dsp.config.align.leftUs - 1020.83) < 0.02);
-        await press('BTN_NEXT'); await press('BTN_DEC'); assert.equal(dsp.config.align.rightUs, 0, 'never below zero');
-        await press('BTN_NEXT'); for (let i = 0; i < 4; i++) { await target('time-plus10'); await wait(20); }
-        assert(Math.abs(dsp.config.align.subUs - 2000) < 0.1);
-        await press('BTN_NEXT'); await press('BTN_INC'); assert.equal(dsp.config.align.crossoverHz, 85);
+        const tap = async (key) => { await target(key); await wait(20); await hu.loopFn(); }, near = (x, y) => assert(Math.abs(x - y) < 0.1, x + ' ~ ' + y);
+        const slide = async (key, part) => { const q = hu.display.pageTargets.find((x) => x.key === key) || null; assert(!q, 'sliders are touch only'); };
+        await slide('time-track-0');
+        await press('BTN_INC'); near(dsp.config.align.leftUs, 104.17);
+        await tap('time-step'); await tap('time-plus-0'); await tap('time-plus-0'); near(dsp.config.align.leftUs, 1104.17);
+        await tap('time-step'); await tap('time-minus-0'); near(dsp.config.align.leftUs, 1083.33);          // one sample
+        await tap('time-minus-1'); assert.equal(dsp.config.align.rightUs, 0, 'never below zero');
+        await tap('time-step'); await tap('time-step'); for (let i = 0; i < 4; i++) await tap('time-plus-2');
+        near(dsp.config.align.subUs, 2000);
+        await tap('time-step'); await tap('time-step'); await tap('time-plus-3'); assert.equal(dsp.config.align.crossoverHz, 85);
+        const tuned = JSON.stringify(dsp.config.align);
+        await tap('time-zero'); assert.equal(dsp.config.align.leftUs, 0); assert.equal(dsp.config.align.subUs, 0);
+        await tap('time-zero'); assert.equal(JSON.stringify(dsp.config.align), tuned, 'reset can be undone');
+        // Touch: middle of the subwoofer slider is zero, then back.
+        hu.display.onTap(1036, 106 + 2 * 82 + 38); await wait(20); near(dsp.config.align.subUs, 0);
+        for (let i = 0; i < 20; i++) await tap('time-plus-2'); near(dsp.config.align.subUs, 2083.33); await hu.loopFn();
+        await tap('time-2');
         await shot('time-on');
         const kept = JSON.stringify(dsp.config.align);
         await press('BTN_APPLY'); assert.equal(dsp.config.align.enabled, false); await press('BTN_APPLY');
@@ -142,6 +152,8 @@ async function main() {
         await press('BTN_APPLY');
         assert.deepEqual(carplayCalls, [{ action: 'enable', timeout: 60000 }]);
         await shot('carplay-active');
+        { const c = JSON.parse(JSON.stringify(dsp.config)); c.enabled = true; dsp.set(c, dsp.revision); await press('BTN_REFRESH'); }
+        await tab(6); await shot('time-playing'); await tab(5);
         speed({ speedVehicleCentreOfGravity: 8 });
         await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls.length, 1, 'refused while driving');
         speed({ speedVehicleCentreOfGravity: 0 });

@@ -202,36 +202,72 @@ function draw(r, t, s, a) {
         text('Only while parked', 1000, 468, 20, DIM);
     } else if (s.page === 6) {
         const a0 = Object.assign(DSP.alignDefaults(), (s.dspDraft || s.dspConfig).align), cp = s.dspStatus && s.dspStatus.carplay;
-        const running = a0.enabled && s.dspConfig.enabled && cp && cp.phase === 'active';
-        const ms = (us) => (us / 1000).toFixed(2) + ' ms', inch = (us) => (Math.abs(us) * 0.0135).toFixed(1) + ' in';
-        [['Left speakers', ms(a0.leftUs), 'Delay = ' + inch(a0.leftUs)],
-         ['Right speakers', ms(a0.rightUs), 'Delay = ' + inch(a0.rightUs)],
-         ['Subwoofer', (a0.subUs > 0 ? '+' : '') + ms(a0.subUs), a0.subUs > 0 ? 'Speakers wait ' + inch(a0.subUs) : a0.subUs < 0 ? 'Bass waits ' + inch(a0.subUs) : 'No shift'],
-         ['Crossover', a0.crossoverHz + ' Hz', 'Bass / speaker split']].forEach((v, i) => {
-            const x = 44 + i * 382, on = i === s.timeSelected;
-            panel(x, 92, 368, 170);
-            if (on) r.strokeRoundRect(x, 92, 368, 170, 18, 2, BLUE);
-            text(v[0], x + 24, 132, 25, on ? BLUE : WHITE);
-            text(v[1], x + 24, 192, 42, a0.enabled ? WHITE : DIM, i < 3 ? { font: 'num' } : undefined);   // the number font has no z
-            text(fit(r, v[2], 324, 20), x + 24, 236, 20, DIM);
-            target('time-' + i, x, 92, 368, 170, () => a.timeSelect(i));
-        });
-        const coarse = s.timeSelected < 3;
-        if (coarse) button('time-minus10', 44, 284, 180, '− 0.50', () => a.timeStep(-24));
-        button('time-minus', 238, 284, 180, coarse ? '− 0.02' : '− 5 Hz', () => a.timeStep(-1));
-        button('time-plus', 432, 284, 180, coarse ? '+ 0.02' : '+ 5 Hz', () => a.timeStep(1));
-        if (coarse) button('time-plus10', 626, 284, 180, '+ 0.50', () => a.timeStep(24));
-        button('time-zero', 860, 284, 250, 'Delays to zero', a.timeZero);
-        button('time-toggle', 1190, 284, 368, a0.enabled ? 'Time correction ON' : 'Time correction OFF', a.timeToggle, a0.enabled);
+        const filter = !!(cp && cp.phase === 'active'), running = a0.enabled && s.dspConfig.enabled && filter;
+        const inch = (us) => (Math.abs(us) * 0.0135).toFixed(1) + ' in', num = (us) => (us / 1000).toFixed(2);
+        // ---- Status: one line that says what is heard now; tapping a problem leads to its tab ----
         const tripped = cp && cp.autoOffAt && !cp.enabled;
-        if (tripped) {
-            r.roundRect(44, 356, 1514, 92, 14, '#3a2a12'); r.strokeRoundRect(44, 356, 1514, 92, 14, 2, AMBER);
-            text('Safety check switched the filter off on ' + cp.autoOffAt.slice(0, 10) + '. Your delays are saved but not playing.', 68, 394, 24, AMBER);
-            text(fit(r, cp.reason.replace('Switched off automatically: ', '') + ' To retry: CarPlay tab, while parked.', 1466, 21), 68, 429, 21, WHITE);
-        } else ['Delay the side closer to you until voices sit in the middle of the dash.',
-         'Subwoofer +: the speakers wait for the trunk. Pick the setting with the tightest, loudest bass.',
-         'CarPlay music only. Radio, Bluetooth, calls and Siri are not changed.'].forEach((v, i) => text(v, 44, 382 + i * 34, 22, DIM));
-        text(running ? 'Running in CarPlay' : !s.dspOnline ? 'DSP service offline' : !a0.enabled ? 'Off' : !s.dspConfig.enabled ? 'DSP is in bypass' : 'CarPlay filter is off: see CarPlay tab', 1558, 484, 22, running ? BLUE : AMBER, { align: 'right' });
+        const state = tripped ? ['Safety check switched the filter off on ' + cp.autoOffAt.slice(0, 10) + ': ' + cp.reason.replace('Switched off automatically: ', ''), 5]
+            : !s.dspOnline ? ['The DSP service is not answering', 4] : !filter ? ['Not playing yet: the CarPlay filter is off', 5]
+            : !a0.enabled ? ['Time correction is off: you hear the original timing', 0] : !s.dspConfig.enabled ? ['The DSP is in bypass: nothing is delayed', 2] : ['Time correction is playing in CarPlay music', 0];
+        const warn = state[1] > 0;
+        r.roundRect(44, 50, 1514, 44, 12, warn ? '#3a2a12' : running ? '#10283c' : '#0e1724');
+        r.strokeRoundRect(44, 50, 1514, 44, 12, 1, warn ? AMBER : running ? BLUE : '#202d3f');
+        r.circle(70, 72, 7, warn ? AMBER : running ? BLUE : DIM);
+        text(fit(r, state[0], warn ? 1190 : 1430, 22), 92, 80, 22, warn ? AMBER : WHITE);
+        if (warn) {
+            text('Open ' + s.tabs[state[1] === 2 ? 0 : state[1]], 1534, 80, 22, WHITE, { align: 'right' });
+            target('time-status', 44, 50, 1514, 44, () => a.open(state[1] === 2 ? 0 : state[1]));
+        }
+        // ---- Car from above, front at the top ----
+        panel(44, 106, 400, 322);
+        const on = a0.enabled, lit = (i) => s.timeSelected === i ? '#d4ebff' : on ? BLUE : '#4b5d73';
+        r.strokeRoundRect(142, 118, 204, 298, 52, 2, '#38465a');
+        r.line(164, 178, 324, 178, 2, '#38465a');                                        // windscreen
+        r.line(164, 336, 324, 336, 2, '#38465a');                                        // rear window
+        for (const x of [174, 256]) { r.roundRect(x, 212, 58, 54, 14, '#1b2838'); r.roundRect(x + 8, 270, 42, 12, 6, '#1b2838'); }
+        r.roundRect(174, 296, 140, 28, 12, '#1b2838');
+        [[160, 'L', 0], [328, 'R', 1]].forEach((v) => {
+            if (s.timeSelected === v[2]) r.circle(v[0], 200, 19, '#25527a');
+            r.circle(v[0], 200, 13, lit(v[2])); r.circle(v[0], 200, 5, '#0e1724');
+        });
+        for (const x of [218, 270]) {
+            if (s.timeSelected === 2) r.circle(x, 372, 27, '#25527a');
+            r.circle(x, 372, 21, lit(2)); r.circle(x, 372, 8, '#0e1724');
+        }
+        text(num(a0.leftUs + Math.max(0, a0.subUs)), 94, 208, 26, on ? WHITE : DIM, { align: 'center', font: 'num' });
+        text(num(a0.rightUs + Math.max(0, a0.subUs)), 394, 208, 26, on ? WHITE : DIM, { align: 'center', font: 'num' });
+        text(num(Math.max(0, -a0.subUs)), 394, 381, 26, on ? WHITE : DIM, { align: 'center', font: 'num' });
+        text('ms wait', 94, 234, 16, DIM, { align: 'center' }); text('ms wait', 394, 234, 16, DIM, { align: 'center' }); text('ms wait', 394, 407, 16, DIM, { align: 'center' });
+        target('car-left', 60, 150, 120, 100, () => a.timeSelect(0), false);
+        target('car-right', 308, 150, 120, 100, () => a.timeSelect(1), false);
+        target('car-sub', 180, 340, 248, 80, () => a.timeSelect(2), false);
+        // ---- One row per setting: name, minus, slider, plus, value ----
+        const max = DSP.ALIGN_MAX_US;
+        [['Left speakers', a0.leftUs, 0, max, inch(a0.leftUs)], ['Right speakers', a0.rightUs, 0, max, inch(a0.rightUs)],
+         ['Subwoofer', a0.subUs, -max, max, a0.subUs > 0 ? 'speakers wait ' + inch(a0.subUs) : a0.subUs < 0 ? 'bass waits ' + inch(a0.subUs) : 'no shift'],
+         ['Crossover', a0.crossoverHz, 40, 250, 'bass / speaker split']].forEach((v, i) => {
+            const y = 106 + i * 82, sel = i === s.timeSelected, left = 812, right = 1260, at = (n) => left + (n - v[2]) / (v[3] - v[2]) * (right - left);
+            panel(460, y, 1098, 76);
+            if (sel) r.strokeRoundRect(460, y, 1098, 76, 18, 2, BLUE);
+            text(v[0], 484, y + 34, 25, sel ? BLUE : WHITE); text(v[4], 484, y + 61, 18, DIM);
+            target('time-' + i, 460, y, 220, 76, () => a.timeSelect(i));
+            button('time-minus-' + i, 700, y + 12, 76, '', () => a.timeStep(-1, i));
+            button('time-plus-' + i, 1296, y + 12, 76, '', () => a.timeStep(1, i));
+            r.line(726, y + 38, 750, y + 38, 4, WHITE); r.line(1322, y + 38, 1346, y + 38, 4, WHITE); r.line(1334, y + 26, 1334, y + 50, 4, WHITE);
+            const zero = at(i === 2 ? 0 : v[2]), knob = at(v[1]);
+            r.line(left, y + 38, right, y + 38, 6, '#29364a');
+            if (i === 2) r.line(zero, y + 24, zero, y + 52, 2, '#4b5d73');
+            if (Math.abs(knob - zero) > 1) r.line(zero, y + 38, knob, y + 38, 6, on ? BLUE : '#4b5d73');
+            r.circle(knob, y + 38, 13, on ? '#d4ebff' : '#909eaf');
+            target('time-track-' + i, left - 16, y, right - left + 32, 76, (px) => a.timeSlide(i, v[2] + C.clamp((px - left) / (right - left), 0, 1) * (v[3] - v[2])), false);
+            text(i === 3 ? String(v[1]) : (i === 2 && v[1] > 0 ? '+' : '') + num(v[1]), 1494, y + 50, 34, on ? WHITE : DIM, { align: 'right', font: 'num' });
+            text(i === 3 ? 'Hz' : 'ms', 1504, y + 50, 20, DIM);
+        });
+        button('time-toggle', 44, 440, 400, on ? 'Time correction ON' : 'Time correction OFF', a.timeToggle, on);
+        button('time-step', 460, 440, 316, 'Step: ' + s.timeSteps[s.timeStepIndex][1], a.timeStepSize);
+        button('time-zero', 792, 440, 316, s.timeUndo ? 'Undo reset' : 'Reset delays', a.timeZero);
+        text(['Delay the side closer to you until voices are centered.', 'Same for the right side, if you sit there.',
+            'Go for the tightest, loudest bass.', 'Match the low-pass on your sub amp.'][s.timeSelected], 1132, 473, 18, DIM);
     } else {
         const shot = s.snapshot || { points: [], scopes: [], errors: [] };
         panel(44, 92, 760, 310); panel(828, 92, 730, 310);
@@ -260,7 +296,7 @@ function draw(r, t, s, a) {
     const live = recentPcm(s).some((x) => x.lastFilteredAt && Date.now() - x.lastFilteredAt < 3000);
     const cpLive = s.dspStatus && s.dspStatus.carplay && s.dspStatus.carplay.phase === 'active';
     const badge = s.page === 0 ? !s.dspOnline ? 'DSP OFFLINE' : (live || cpLive) && s.dspConfig.enabled ? 'DSP LIVE' : s.dspConfig.enabled ? 'DSP READY' : 'BYPASS'
-        : s.page === 5 ? cpLive ? 'CARPLAY EQ' : 'CARPLAY OFF' : s.connected ? 'BMW AUDIO' : 'BMW OFFLINE';
+        : s.page === 5 || s.page === 6 ? cpLive ? 'FILTER ON' : 'FILTER OFF' : s.connected ? 'BMW AUDIO' : 'BMW OFFLINE';
     G.frame(r, t, s.tabOrder.map((i) => s.tabs[i]), s.tabOrder.indexOf(s.page), [{ text: s.busy ? 'WORKING' : badge, color: s.dspOnline || s.connected ? BLUE : DIM }]);
 }
 module.exports = { draw, response };

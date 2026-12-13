@@ -27,12 +27,17 @@ simulated CarPlay audio. Real CarPlay, the head unit's load and the sound in the
 
 - A filter that does not load, or a CarPlay crash with the filter, switches the filter off.
 - So do two starts in a row where CarPlay did not run for 2 minutes. A normal short trip of 20 seconds or more does not count, up to five in a row.
-- When a check has switched the filter off, the Time tab shows an orange box with the reason, and the CarPlay tab shows **Safety check: SWITCHED OFF BY SAFETY CHECK**. There is no pop-up outside the app.
+- When a check has switched the filter off, the Time tab shows an orange bar with the reason; tap it to open the CarPlay tab, and the CarPlay tab shows **Safety check: SWITCHED OFF BY SAFETY CHECK**. There is no pop-up outside the app.
 - *Checking* means this start has not reached 2 minutes yet. *No problems so far* means no failed start is being counted.
 
 To undo everything: **Switch CarPlay filter off**, then uninstall the app and the DSP service in MGU Store.
 
 ## Controls
+
+![The Time tab](docs/time-tab.png)
+
+Tap a slider to jump, use - and + to fine-tune. **Step** changes how far one press moves. **Reset delays** can be undone with the next press.
+The car shows how long each part waits in total.
 
 | Control | Range | What it does |
 |---|---|---|
@@ -41,7 +46,7 @@ To undo everything: **Switch CarPlay filter off**, then uninstall the app and th
 | Subwoofer - | 0 to 5 ms | Delays the bass instead |
 | Crossover | 40 to 250 Hz | Where bass and speakers are split |
 
-1 ms is about 13.5 inches. The small step is one audio sample, about 0.02 ms or 0.3 inch.
+1 ms is about 13.5 inches. The smallest step is one audio sample, about 0.02 ms or 0.3 inch.
 With any delay set, the music plays 2 dB quieter to leave room for peaks.
 
 The split is by frequency, not by speaker. BMW's underseat woofers also play bass, so they move together with the trunk subs.

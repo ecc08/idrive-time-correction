@@ -13,6 +13,7 @@ const TABS = ['EQ', 'BMW Sound', 'Presets', 'Setup', 'Diagnostics', 'CarPlay', '
 // Tab order on screen (page numbers above stay as they are): Time and CarPlay first.
 const TAB_ORDER = [6, 5, 0, 1, 2, 3, 4];
 const TIME_STEP_US = 1e6 / 48000;   // one sample of CarPlay music
+const TIME_STEPS = [[1, '0.02 ms / 1 Hz'], [5, '0.10 ms / 5 Hz'], [24, '0.50 ms / 10 Hz']], HZ_STEPS = [1, 5, 10];
 const PARAMS = ['Gain in dB', 'Frequency in Hz', 'Q / bandwidth', 'Filter type', 'Preamp in dB'];
 const PROFILE_GAINS = {
     bass: [4, 4, 3.5, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0.5, 1, 1],
@@ -27,7 +28,7 @@ mgu.run({
         const s = { page: 6, tabOrder: TAB_ORDER, selected: { eq: 0, tone: 0, setup: 7, profile: 0 }, current: {}, draft: {}, base: {},
             snapshot: null, status: 'Connecting to audio …', busy: false, connected: false,
             store, audio, tabs: TABS, profiles: PROFILES, diagnostics: '', targets: [],
-            dspOnline: false, dspStatus: null, dspConfig: DSP.defaults(), dspDraft: null, dspBaseRevision: null, dspParameter: 0, timeSelected: 0,
+            dspOnline: false, dspStatus: null, dspConfig: DSP.defaults(), dspDraft: null, dspBaseRevision: null, dspParameter: 0, timeSelected: 0, timeSteps: TIME_STEPS, timeStepIndex: 1, timeUndo: null,
             bmwSource: 'Not verified', dspError: '', carplayConfirm: null, detect: null, detectResult: null };
         const dspOpts = { runtime: ctx.dspRuntime || process.env.MGU_DSP_RUNTIME || DSP.RUNTIME };
         const dspRequest = ctx.dspRequest || DSP.request;
@@ -129,10 +130,11 @@ mgu.run({
         }
         // ---- Time correction: every step is applied at once so it can be tuned by ear ----
         const timeConfig = () => Object.assign(DSP.alignDefaults(), (s.dspDraft || s.dspConfig).align);
-        async function timeSet(fn) {
+        async function timeSet(fn, keepUndo) {
             if (statusReading) await statusReading;
             if (!s.dspOnline || !s.dspStatus) throw new Error('DSP service not connected. Check Diagnostics.');
             const align = timeConfig(); fn(align);
+            if (!keepUndo) s.timeUndo = null;
             const next = JSON.parse(JSON.stringify(s.dspConfig)); next.align = align;
             // Time correction runs inside the DSP: switching it on leaves bypass.
             if (align.enabled && !(s.dspConfig.align && s.dspConfig.align.enabled)) next.enabled = true;
@@ -144,16 +146,26 @@ mgu.run({
             message(!align.enabled ? 'Time correction OFF · settings are kept' : !next.enabled ? 'Saved · DSP is in bypass, so nothing is delayed'
                 : cp && cp.phase === 'active' ? 'Time correction ON for CarPlay music' : 'Saved · switch on the filter in the CarPlay tab to hear it');
         }
-        function timeStep(d) {
-            return timeSet((a) => {
-                const move = (v, lo) => C.clamp(Math.round((Math.round(v / TIME_STEP_US) + d) * TIME_STEP_US * 100) / 100, lo, DSP.ALIGN_MAX_US);
-                if (s.timeSelected === 0) a.leftUs = move(a.leftUs, 0);
-                else if (s.timeSelected === 1) a.rightUs = move(a.rightUs, 0);
-                else if (s.timeSelected === 2) a.subUs = move(a.subUs, -DSP.ALIGN_MAX_US);
-                else a.crossoverHz = C.clamp(a.crossoverHz + (d > 0 ? 5 : -5), 40, 250);
-            });
+        const timeGrid = (us, lo) => C.clamp(Math.round(Math.round(us / TIME_STEP_US) * TIME_STEP_US * 100) / 100, lo, DSP.ALIGN_MAX_US);
+        function timePut(a, i, v) {
+            if (i === 0) a.leftUs = timeGrid(v, 0);
+            else if (i === 1) a.rightUs = timeGrid(v, 0);
+            else if (i === 2) a.subUs = timeGrid(v, -DSP.ALIGN_MAX_US);
+            else a.crossoverHz = C.clamp(Math.round(v), 40, 250);
         }
-        const timeToggle = () => timeSet((a) => { a.enabled = !a.enabled; });
+        function timeStep(d) {
+            const i = s.timeSelected, size = TIME_STEPS[s.timeStepIndex][0] * TIME_STEP_US;
+            return timeSet((a) => timePut(a, i, i === 3 ? a.crossoverHz + d * HZ_STEPS[s.timeStepIndex] : [a.leftUs, a.rightUs, a.subUs][i] + d * size));
+        }
+        async function timeReset() {
+            const undo = s.timeUndo, before = timeConfig();
+            await timeSet((a) => {
+                const from = undo || { leftUs: 0, rightUs: 0, subUs: 0 };
+                a.leftUs = from.leftUs; a.rightUs = from.rightUs; a.subUs = from.subUs;
+            }, true);
+            s.timeUndo = undo ? null : before;
+        }
+        const timeToggle = () => timeSet((a) => { a.enabled = !a.enabled; }, true);
         async function setBypass(enabled) {
             if (!s.dspOnline || !s.dspStatus) throw new Error('DSP service not connected. Check Diagnostics.');
             // Explicit bypass buttons commit in one step and include any prepared
@@ -394,8 +406,12 @@ mgu.run({
             },
             set(id, n) { if (bindings()[id]) stage(id, C.rawFromNormalized(bindings()[id], n)); },
             timeSelect(i) { if (!s.busy) { s.timeSelected = i; renderLoop && renderLoop.kick(); } },
-            timeStep: (d) => run(async () => timeStep(d)), timeToggle: () => run(timeToggle),
-            timeZero: () => run(async () => timeSet((a) => { a.leftUs = 0; a.rightUs = 0; a.subUs = 0; })),
+            timeStep: (d, i) => run(async () => { s.timeSelected = i; await timeStep(d); }),
+            // Tap on a slider: 0.1 ms or 5 Hz grid; the buttons do the fine work.
+            timeSlide: (i, v) => run(async () => { s.timeSelected = i; await timeSet((a) => timePut(a, i, i === 3 ? Math.round(v / 5) * 5 : Math.round(v / 100) * 100)); }),
+            timeStepSize() { s.timeStepIndex = (s.timeStepIndex + 1) % TIME_STEPS.length; renderLoop && renderLoop.kick(); },
+            timeToggle: () => run(timeToggle), timeZero: () => run(timeReset),
+            open: (i) => { if (!s.busy) page(i); },
             band(i) { if (!s.busy) { s.selected.eq = i; renderLoop && renderLoop.kick(); } },
             carplayToggle: () => run(carplayToggle),
             carplayActivate: () => run(async () => carplayRequest('activate')),
