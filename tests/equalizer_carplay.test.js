@@ -190,6 +190,28 @@ async function main() {
             assert(fs.readFileSync(path.join(w.dirs.proc, String(w.sys.pid), 'maps'), 'utf8').indexOf('libmgu_cp_live') < 0);
         } finally { w.cleanup(); }
     });
+    await test('normal short trips do not count as failed starts, but only five in a row', async () => {
+        const w = world(), cp = w.make();
+        try {
+            await cp.setEnabled(true); cp.stop();
+            const trip = async (opts) => { await reboot(w); const c = w.make(Object.assign({ confirmMs: 120000, cleanMs: 0 }, opts)); await c.boot(); const ok = c.noteCleanExit(); c.stop(); return ok; };
+            for (let i = 0; i < 5; i++) { assert.strictEqual(await trip(), true); assert.strictEqual(w.prepared, 'armed'); }
+            assert.strictEqual(await trip(), false); assert.strictEqual(await trip(), false);
+            await reboot(w); assert.strictEqual(w.prepared, 'guard', 'still switches off in the end');
+            const st = w.make().status(); assert.strictEqual(st.enabled, false); assert(st.autoOffAt);
+        } finally { w.cleanup(); }
+    });
+    await test('a crash, a hang right after start or a very short run still counts as a failed start', async () => {
+        const w = world(), cp = w.make();
+        try {
+            await cp.setEnabled(true); cp.stop(); await reboot(w);
+            const early = w.make({ confirmMs: 120000 }); await early.boot(); early.stop();
+            assert.strictEqual(early.noteCleanExit(), false, 'under 20 seconds');
+            const c = w.make({ confirmMs: 120000, cleanMs: 0 }); await c.boot(); c.stop();
+            fs.rmSync(path.join(w.dirs.proc, String(w.sys.pid)), { recursive: true, force: true });
+            assert.strictEqual(c.noteCleanExit(), false, 'CarPlay is gone'); assert.strictEqual(c.state.bootAttempts, 1);
+        } finally { w.cleanup(); }
+    });
     await test('a library that no longer loads at boot switches the feature off instead of arming', async () => {
         const w = world(), cp = w.make();
         try {
@@ -277,7 +299,7 @@ async function main() {
             const s = new Service({ runtime: path.join(root, 'run'), stateFile: path.join(root, 'settings.json'),
                 carplay: { libPath: path.join(root, 'none.so'), runtimeDir: path.join(root, 'cp'), dropinDir: path.join(root, 'd'), watch: false } });
             const st = s.status();
-            assert.strictEqual(st.version, '0.5.0'); assert.strictEqual(st.revision, 5);
+            assert.strictEqual(st.version, '0.5.1'); assert.strictEqual(st.revision, 5);
             assert.strictEqual(st.config.bands.length, 15); assert(st.config.bands.some((b) => b.frequencyHz === 100 && b.gainDb === 6.5));
             assert.strictEqual(st.maxBands, 16); assert.deepStrictEqual(st.bandTypes, ['peak', 'lowshelf', 'highshelf']);
             assert.strictEqual(st.carplay.enabled, false); assert.strictEqual(st.carplay.libraryPresent, false);

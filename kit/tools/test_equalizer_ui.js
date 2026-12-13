@@ -146,6 +146,11 @@ async function main() {
         await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls.length, 1, 'refused while driving');
         speed({ speedVehicleCentreOfGravity: 0 });
         await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls[1].action, 'disable');
+        // ---- Safety check tripped: both tabs say so, switching on again clears it ----
+        Object.assign(carplay, { autoOffAt: '2026-12-13T10:00:00.000Z', bootAttempts: 0, maxBootAttempts: 2,
+            reason: 'Switched off automatically: CarPlay was not stable with the filter after two starts in a row.' });
+        await press('BTN_REFRESH'); await shot('carplay-tripped'); await tab(6); await shot('time-tripped');
+        Object.assign(carplay, { autoOffAt: null, reason: '' });
         // ---- Diagnose ----
         await tab(4);
         await press('BTN_APPLY');

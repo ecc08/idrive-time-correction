@@ -2,7 +2,7 @@
   "id": "equalizer",
   "title": "Time Correction",
   "description": "Time correction (left/right delay and subwoofer alignment) and a 15-band equalizer for CarPlay music.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "vendor": "custom",
   "loggingId": "OA9E",
   "iconGlyph": "EQ",

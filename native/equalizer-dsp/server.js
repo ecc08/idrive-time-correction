@@ -6,7 +6,7 @@ const Core = require('./core');
 const Snapshot = require('./snapshot');
 const { CarPlay } = require('./carplay');
 const Mix = require('./mix');
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 function mkdir(dir) { if (!fs.existsSync(dir)) fs.mkdirSync(dir, 0o770); }
 class Service {
     constructor(opts) {
@@ -168,6 +168,9 @@ if (require.main === module) {
         publicRuntime: process.env.MGU_DSP_PUBLIC || '/run/mgu-equalizer-pub',
         carplay: { libPath: process.env.MGU_DSP_CARPLAY_LIB || '/var/opt/mgu-equalizer-dsp/current/libmgu_cp_live.so' } });
     s.start().then(() => console.log('MGU Equalizer DSP ' + VERSION + ': PCM clients, engine mix; CarPlay live EQ ' + (s.carplay.state.enabled ? 'on' : 'off')), (e) => { console.error(e.message); process.exit(1); });
-    for (const name of ['SIGINT', 'SIGTERM']) process.on(name, () => s.stop().then(() => process.exit(0)));
+    for (const name of ['SIGINT', 'SIGTERM']) process.on(name, () => {
+        try { s.carplay.noteCleanExit(); } catch (e) { console.error('CarPlay EQ: ' + (e.message || e)); }
+        s.stop().then(() => process.exit(0));
+    });
 }
 module.exports = { Service };

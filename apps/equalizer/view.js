@@ -178,18 +178,19 @@ function draw(r, t, s, a) {
         const cp = s.dspStatus && s.dspStatus.carplay, f = cp && cp.filter;
         panel(44, 92, 760, 330); panel(828, 92, 730, 330);
         text('CARPLAY FILTER', 73, 136, 23, DIM, { spacing: 1 });
-        const phase = !cp ? 'DSP service 0.5.0 missing' : cp.busy ? 'Switching …' : { active: 'Active', starting: 'Starting …', pending: 'Waiting for restart', error: 'Error', off: 'Off' }[cp.phase] || cp.phase;
+        const phase = !cp ? 'DSP service 0.5.1 missing' : cp.busy ? 'Switching …' : { active: 'Active', starting: 'Starting …', pending: 'Waiting for restart', error: 'Error', off: 'Off' }[cp.phase] || cp.phase;
         const secs = f && f.rate ? Math.round(f.processed_frames / f.rate) + ' s filtered · ' + Math.round(f.bypassed_frames / f.rate) + ' s bypassed' : '--';
-        [['Switch', cp ? cp.enabled ? 'On' : 'Off' : '--'], ['State', phase],
+        const check = !cp ? '--' : cp.autoOffAt ? 'SWITCHED OFF BY SAFETY CHECK' : !cp.enabled ? 'Off' : cp.bootAttempts ? 'Checking · start ' + cp.bootAttempts + ' of ' + cp.maxBootAttempts : 'No problems so far';
+        [['State', cp && cp.enabled ? 'On · ' + phase : phase], ['Safety check', check],
          ['Filter in CarPlay', cp && cp.phase === 'active' ? 'Loaded (PID ' + cp.pid + ')' : 'Not loaded'],
          ['Music', f ? (f.armed ? 'DSP active · ' : 'Bypass · ') + (f.rate ? f.rate / 1000 + ' kHz' : 'not playing') : '--'], ['Run time', secs],
          ['Processing per block', f && f.dsp_blocks ? (f.dsp_avg_us / 1000).toFixed(2) + ' ms average · ' + (f.dsp_max_us / 1000).toFixed(2) + ' ms max' : '--'],
          ['Applied / rejected', f ? f.applies + ' / ' + f.rejects : '--']].forEach((v, i) => {
             text(v[0], 73, 176 + i * 34, 21, DIM);
-            text(fit(r, v[1], 400, 20), 774, 176 + i * 34, 20, WHITE, { align: 'right' });
+            text(fit(r, v[1], 400, 20), 774, 176 + i * 34, 20, cp && cp.autoOffAt && v[0] === 'Safety check' ? AMBER : WHITE, { align: 'right' });
         });
         text('HOW IT WORKS', 856, 136, 23, DIM, { spacing: 1 });
-        const note = cp && (cp.reason || cp.error);
+        const note = cp && (cp.reason || cp.error || '').replace('Switched off automatically: ', '');
         (note ? [note] : []).concat(['The filter is loaded before CarPlay at every start',
             'and stays on until you switch it off.', 'Only on/off restarts CarPlay once (about 10 s).',
             'Delays, EQ and bypass then act at once.', 'Calls, Siri and navigation are not touched. If',
@@ -222,7 +223,12 @@ function draw(r, t, s, a) {
         if (coarse) button('time-plus10', 626, 284, 180, '+ 0.50', () => a.timeStep(24));
         button('time-zero', 860, 284, 250, 'Delays to zero', a.timeZero);
         button('time-toggle', 1190, 284, 368, a0.enabled ? 'Time correction ON' : 'Time correction OFF', a.timeToggle, a0.enabled);
-        ['Delay the side closer to you until voices sit in the middle of the dash.',
+        const tripped = cp && cp.autoOffAt && !cp.enabled;
+        if (tripped) {
+            r.roundRect(44, 356, 1514, 92, 14, '#3a2a12'); r.strokeRoundRect(44, 356, 1514, 92, 14, 2, AMBER);
+            text('Safety check switched the filter off on ' + cp.autoOffAt.slice(0, 10) + '. Your delays are saved but not playing.', 68, 394, 24, AMBER);
+            text(fit(r, cp.reason.replace('Switched off automatically: ', '') + ' To retry: CarPlay tab, while parked.', 1466, 21), 68, 429, 21, WHITE);
+        } else ['Delay the side closer to you until voices sit in the middle of the dash.',
          'Subwoofer +: the speakers wait for the trunk. Pick the setting with the tightest, loudest bass.',
          'CarPlay music only. Radio, Bluetooth, calls and Siri are not changed.'].forEach((v, i) => text(v, 44, 382 + i * 34, 22, DIM));
         text(running ? 'Running in CarPlay' : !s.dspOnline ? 'DSP service offline' : !a0.enabled ? 'Off' : !s.dspConfig.enabled ? 'DSP is in bypass' : 'CarPlay filter is off: see CarPlay tab', 1558, 484, 22, running ? BLUE : AMBER, { align: 'right' });

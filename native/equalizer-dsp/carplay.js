@@ -34,6 +34,8 @@ const DEFAULTS = {
     pollMs: 2000,
     confirmMs: 120000,       // filter must run this long in one CarPlay process
     maxBootAttempts: 2,
+    cleanMs: 20000,          // a normal shutdown after this long is a short trip, not a failed start
+    maxShortTrips: 5,        // in a row; after that short trips count as failed starts again
     watch: true,
 };
 const LIB_NAME = 'libmgu_cp_live.so';
@@ -86,7 +88,7 @@ class CarPlay {
         this.log = this.o.log || (() => {});
         this.uptime = this.o.uptime || (() => { const t = readText('/proc/uptime'); return t ? parseFloat(t) : 1e9; });
         this.procRoot = this.o.procRoot || '/proc';
-        this.state = { schema: 1, enabled: false, bootAttempts: 0, reason: '', confirmedAt: null };
+        this.state = { schema: 1, enabled: false, bootAttempts: 0, shortTrips: 0, reason: '', autoOffAt: null, confirmedAt: null };
         try {
             const s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
             if (s && s.schema === 1 && typeof s.enabled === 'boolean') this.state = Object.assign(this.state, s);
@@ -231,7 +233,7 @@ class CarPlay {
     setEnabled(enabled) {
         return this.exclusive(async () => {
             if (enabled) {
-                this.state.enabled = true; this.state.reason = ''; this.state.bootAttempts = 0; this.save();
+                this.state.enabled = true; this.state.reason = ''; this.state.autoOffAt = null; this.state.bootAttempts = 0; this.state.shortTrips = 0; this.save();
                 try { return await this.activate('switched on'); }
                 catch (e) {
                     this.state.enabled = false; this.state.reason = String(e.message || e); this.save();
@@ -239,7 +241,7 @@ class CarPlay {
                     this.phase = 'off'; this.error = this.state.reason; throw e;
                 }
             }
-            this.state.enabled = false; this.state.reason = ''; this.save();
+            this.state.enabled = false; this.state.reason = ''; this.state.autoOffAt = null; this.save();
             return this.deactivate();
         });
     }
@@ -280,12 +282,21 @@ class CarPlay {
         }
         return this.schedule();
     }
+    // The head unit is shutting down or the service is being stopped normally. If the
+    // filter is still alive in CarPlay this was a short trip, not a failed start.
+    // Synchronous and read from /proc: a crashed CarPlay has no maps, so it still counts.
+    // Limited in a row, so switching the car off and on remains a way out of any trouble.
+    noteCleanExit() {
+        if (!this.state.enabled || !this.state.bootAttempts || this.busy || !this.filterPid) return false;
+        if (Date.now() - this.pidSince < this.o.cleanMs || this.state.shortTrips >= this.o.maxShortTrips || !this.mapped(this.filterPid)) return false;
+        this.state.bootAttempts = 0; this.state.shortTrips++; this.save(); return true;
+    }
     activateNow() {
         if (!this.state.enabled) return Promise.reject(new Error('The CarPlay filter is switched off'));
         return this.exclusive(() => this.activate('manual'));
     }
     disableWith(reason) {
-        this.state.enabled = false; this.state.reason = reason; this.save();
+        this.state.enabled = false; this.state.reason = reason; this.state.autoOffAt = new Date().toISOString(); this.save();
         this.phase = 'off'; this.error = reason; this.log(reason);
     }
     watchWaze() {
@@ -316,8 +327,8 @@ class CarPlay {
         const loaded = unit.pid > 0 && this.mapped(unit.pid);
         if (loaded) {
             this.filterPid = unit.pid; this.phase = 'active';
-            if (this.state.bootAttempts && Date.now() - this.pidSince >= this.o.confirmMs) {
-                this.state.bootAttempts = 0; this.state.confirmedAt = new Date().toISOString(); this.save();
+            if ((this.state.bootAttempts || this.state.shortTrips) && Date.now() - this.pidSince >= this.o.confirmMs) {
+                this.state.bootAttempts = 0; this.state.shortTrips = 0; this.state.confirmedAt = new Date().toISOString(); this.save();
             }
             return;
         }
@@ -344,7 +355,7 @@ class CarPlay {
     status() {
         return { enabled: this.state.enabled, phase: this.phase, active: this.phase === 'active', busy: !!this.busy,
             pid: this.filterPid || 0, reason: this.state.reason || '', error: this.error || '',
-            bootAttempts: this.state.bootAttempts, confirmedAt: this.state.confirmedAt || null,
+            bootAttempts: this.state.bootAttempts, maxBootAttempts: this.o.maxBootAttempts, autoOffAt: this.state.autoOffAt || null, confirmedAt: this.state.confirmedAt || null,
             library: this.libPath, libraryPresent: !!this.libPath && fs.existsSync(this.libPath), filter: this.filterStatus() };
     }
     stop() { this.stopped = true; clearTimeout(this.timer); this.unwatchWaze(); }

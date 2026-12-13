@@ -343,7 +343,7 @@ mgu.run({
         // ---- CarPlay live EQ ----
         const carplayStatus = () => s.dspStatus && s.dspStatus.carplay;
         async function carplayRequest(action) {
-            if (!s.dspOnline || !carplayStatus()) throw new Error('DSP service 0.5.0 not connected. Update it in MGU Store.');
+            if (!s.dspOnline || !carplayStatus()) throw new Error('DSP service 0.5.1 not connected. Update it in MGU Store.');
             if (Date.now() - standstillAt > 4500) throw new Error('Only while parked: CarPlay has to restart briefly.');
             if (!s.carplayConfirm || s.carplayConfirm.action !== action || Date.now() - s.carplayConfirm.at > 8000) {
                 s.carplayConfirm = { action, at: Date.now() };
@@ -488,7 +488,8 @@ mgu.run({
         // Complete OAP initialization before trying audio services that may be absent.
         setImmediate(() => run(async () => {
             await audio.connect(); await read();
-            message(s.dspOnline ? 'DSP service ready' : 'DSP service not available · check it in MGU Store');
+            const cp = s.dspStatus && s.dspStatus.carplay;
+            message(cp && cp.autoOffAt && !cp.enabled ? cp.reason : s.dspOnline ? 'DSP service ready' : 'DSP service not available · check it in MGU Store');
         }));
     },
 });
