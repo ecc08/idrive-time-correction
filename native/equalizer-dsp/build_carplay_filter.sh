@@ -12,7 +12,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 src="$here/../../experiments/carplay_alsa"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 sh "$src/mgu_abi/build.sh" "$tmp/abi" >/dev/null
-cc -std=c11 -Os -Wall -Wextra -Werror -fPIC -shared -s -o "$tmp/libmgu_cp_live.so" \
+cc -std=c11 -Os -Wall -Wextra -Werror -Wframe-larger-than=4096 -fPIC -shared -s -o "$tmp/libmgu_cp_live.so" \
     "$src/carplay_live_filter.c" "$src/eq_dsp.c" "$src/eq_snapshot.c" "$src/mix_ring.c" \
     -Wl,--no-as-needed "$tmp/abi/libdl.so.2" "$tmp/abi/libpthread.so.0" "$tmp/abi/libm.so.6"
 python3 "$src/mgu_abi/check_mgu_abi.py" "$tmp/libmgu_cp_live.so"

@@ -6,7 +6,7 @@ const Core = require('./core');
 const Snapshot = require('./snapshot');
 const { CarPlay } = require('./carplay');
 const Mix = require('./mix');
-const VERSION = '0.4.2';
+const VERSION = '0.5.0';
 function mkdir(dir) { if (!fs.existsSync(dir)) fs.mkdirSync(dir, 0o770); }
 class Service {
     constructor(opts) {
@@ -86,7 +86,7 @@ class Service {
                 if (q.op === 'status') reply(this.status());
                 else if (q.op === 'set') reply(this.set(q.config, q.expectedRevision));
                 else if (q.op === 'carplay') {
-                    if (!this.carplay) throw new Error('CarPlay-EQ ist in diesem Dienst nicht verfügbar');
+                    if (!this.carplay) throw new Error('The CarPlay filter is not available in this service');
                     // Switching restarts CarPlay and takes up to ~20 s.
                     socket.setTimeout(60000);
                     const job = q.action === 'enable' ? this.carplay.setEnabled(true)

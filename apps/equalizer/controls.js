@@ -9,7 +9,7 @@ const CONTROLS = [
     { id: 'eq5k', label: '5 kHz', group: 'eq' },
     { id: 'eq10k', label: '10 kHz', group: 'eq' },
     { id: 'bass', label: 'Bass', group: 'tone' },
-    { id: 'treble', label: 'Höhen', group: 'tone' },
+    { id: 'treble', label: 'Treble', group: 'tone' },
     { id: 'balance', label: 'Balance', group: 'tone' },
     { id: 'fader', label: 'Fader', group: 'tone' },
 ];
@@ -27,7 +27,7 @@ function validPoint(p) {
 function index(points) {
     const out = {};
     for (const p of points || []) {
-        if (!validPoint(p) || out[pointId(p)]) throw new Error('Ungültige oder doppelte Audiowerte.');
+        if (!validPoint(p) || out[pointId(p)]) throw new Error('Invalid or duplicate audio values.');
         out[pointId(p)] = p;
     }
     return out;
@@ -42,25 +42,25 @@ function validBinding(b) {
 // All four snapshots come from explicit user captures. No speculative key, unit,
 // frequency mapping or value range is used to write the car's audio settings.
 function learn(control, snapshots, bindings) {
-    if (!CONTROLS.some((c) => c.id === control) || snapshots.length !== 4) throw new Error('Vier Messungen erforderlich.');
+    if (!CONTROLS.some((c) => c.id === control) || snapshots.length !== 4) throw new Error('Four measurements are required.');
     const [center, minimum, maximum, back] = snapshots.map(index);
     const inventory = Object.keys(center).sort().join('|');
-    if ([minimum, maximum, back].some((s) => Object.keys(s).sort().join('|') !== inventory)) throw new Error('Audio-Werteliste hat sich während der Einrichtung verändert. Messung wiederholen.');
+    if ([minimum, maximum, back].some((s) => Object.keys(s).sort().join('|') !== inventory)) throw new Error('The list of audio values changed during setup. Measure again.');
     const matches = Object.keys(center).filter((id) => {
         const c = center[id], l = minimum[id], h = maximum[id], r = back[id];
         return l && h && r && c.value === r.value && l.value !== h.value
             && c.value > Math.min(l.value, h.value) && c.value < Math.max(l.value, h.value);
     });
     if (matches.length !== 1) throw new Error(matches.length
-        ? 'Mehrere Werte ändern sich. Zuordnung nicht eindeutig; Messung wiederholen.'
-        : 'Kein passender Regler erkannt. BMW-Regler prüfen und Messung wiederholen.');
+        ? 'Several values changed, so the control is not clear. Measure again.'
+        : 'No matching control found. Check the BMW control and measure again.');
     const id = matches[0], p = center[id];
-    if (Object.keys(bindings || {}).some((k) => k !== control && bindings[k].id === id)) throw new Error('Dieser Audiowert ist bereits einem anderen Regler zugeordnet.');
+    if (Object.keys(bindings || {}).some((k) => k !== control && bindings[k].id === id)) throw new Error('This audio value is already assigned to another control.');
     const b = Object.assign({}, p, { id, control, center: p.value,
         low: Math.min(minimum[id].value, maximum[id].value), high: Math.max(minimum[id].value, maximum[id].value),
         direction: maximum[id].value > minimum[id].value ? 1 : -1, learned: true, at: new Date().toISOString() });
     delete b.value;
-    if (!validBinding(b)) throw new Error('Reglerbereich nicht plausibel.');
+    if (!validBinding(b)) throw new Error('The control range is not plausible.');
     return b;
 }
 // Automatic detection (replaces 4 captures per control): while the user moves
@@ -104,15 +104,15 @@ function changedControls(rec) {
 }
 function detect(rec) {
     const found = changedControls(rec);
-    if (!found.length) throw new Error('Keine Änderung erkannt. Im BMW-Klangmenü jeden Regler ganz nach links und ganz nach rechts bewegen.');
-    if (found.length > DETECT_ORDER.length) throw new Error(found.length + ' Werte haben sich unabhängig verändert. Nur Bass, Höhen, Balance und Fader bewegen, Lautstärke nicht ändern.');
-    if (found.some((f, i) => i && f.first === found[i - 1].first)) throw new Error('Zwei Regler wurden gleichzeitig verändert. Erkennung wiederholen und die Regler nacheinander bewegen.');
+    if (!found.length) throw new Error('No change detected. In the BMW sound menu, move each control fully left and fully right.');
+    if (found.length > DETECT_ORDER.length) throw new Error(found.length + ' values changed independently. Move only bass, treble, balance and fader, and leave the volume alone.');
+    if (found.some((f, i) => i && f.first === found[i - 1].first)) throw new Error('Two controls changed at the same time. Repeat and move them one at a time.');
     return found.map((f, i) => {
         const p = rec.baseline[f.id], s = rec.seen[f.id], center = Math.round((s.min + s.max) / 2);
         const b = { kind: p.kind, entity: p.entity, key: p.key, id: f.id, control: DETECT_ORDER[i], center, low: s.min, high: s.max,
             direction: 1, learned: true, detected: true, at: new Date().toISOString() };
         if (p.name) b.name = p.name;
-        if (!validBinding(b)) throw new Error('Messbereich für ' + DETECT_ORDER[i] + ' nicht plausibel (' + s.min + ' … ' + s.max + ').');
+        if (!validBinding(b)) throw new Error('Measured range for ' + DETECT_ORDER[i] + ' is not plausible (' + s.min + ' … ' + s.max + ').');
         return b;
     });
 }
@@ -122,7 +122,7 @@ function normalized(b, raw) {
     return (d >= 0 ? d / (b.high - b.center) : d / (b.center - b.low)) * b.direction;
 }
 function rawFromNormalized(b, n) {
-    if (!validBinding(b) || typeof n !== 'number' || !isFinite(n)) throw new Error('Ungültiger Reglerwert.');
+    if (!validBinding(b) || typeof n !== 'number' || !isFinite(n)) throw new Error('Invalid control value.');
     n = clamp(n, -1, 1) * b.direction;
     return clamp(Math.round(b.center + n * (n >= 0 ? b.high - b.center : b.center - b.low)), b.low, b.high);
 }

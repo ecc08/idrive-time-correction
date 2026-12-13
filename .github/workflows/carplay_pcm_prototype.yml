@@ -38,6 +38,7 @@ jobs:
             -Lbuild -lfakealsa_live -lmgu_cp_live -lm -pthread -Wl,-rpath,'$ORIGIN'
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_mix_ring test_mix_ring.c mix_ring.c
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_eq_dsp test_eq_dsp.c eq_dsp.c -lm
+          cc -std=c11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -o build/test_align test_align.c eq_dsp.c eq_snapshot.c -lm
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_eq_snapshot test_eq_snapshot.c eq_snapshot.c eq_dsp.c -lm
           cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -o build/libmgu_cp_probe.so carplay_format_probe.c $MGU_LIBS
           cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -DMGU_BENCH_SO -o build/bench_eq_dsp.so bench_eq_dsp.c eq_dsp.c $MGU_LIBS
@@ -59,6 +60,7 @@ jobs:
         run: |
           cd experiments/carplay_alsa
           ./build/test_eq_dsp
+          ./build/test_align
           ./build/test_mix_ring
           LD_PRELOAD=./build/libmgu_cp_live.so ./build/test_cp_live
           LD_PRELOAD=./build/libmgu_cp_live.so ./build/test_cp_mix "$RUNNER_TEMP"

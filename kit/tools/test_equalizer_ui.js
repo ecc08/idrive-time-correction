@@ -41,17 +41,36 @@ async function main() {
     };
     const press = async (name) => { assert(hu.handlers[name], name); await hu.handlers[name]({ row: 0 }); };
     const target = (key) => { const q = hu.display.pageTargets.find((x) => x.key === key); assert(q, 'target ' + key); return q.run(); };
+    // Tab order on screen: Time, CarPlay, EQ, BMW Sound, Presets, Setup, Diagnostics.
+    const ORDER = [6, 5, 0, 1, 2, 3, 4]; let at = 6;
+    const tab = async (p) => { while (at !== p) { await press('BTN_PAGE'); at = ORDER[(ORDER.indexOf(at) + 1) % ORDER.length]; } };
     const state = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'equalizer-state.json'), 'utf8'));
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const shot = async (name) => {
         await hu.loopFn(); assert(image);
-        assert(hu.lastStatus, 'status hook'); assert(!/nicht bestätigt|Ungültig|Cannot|undefined/.test(hu.lastStatus), name + ': ' + hu.lastStatus);
+        assert(hu.lastStatus, 'status hook'); assert(!/not confirm|Invalid|Cannot|undefined/.test(hu.lastStatus), name + ': ' + hu.lastStatus);
         fs.writeFileSync(path.join(out, name + '.png'), Buffer.isBuffer(image) ? image : image.png());
         (hu.display.pageTargets || []).forEach((q) => assert.equal(typeof q.run, 'function', 'controller target ' + q.key));
     };
     try {
         hu.start(); await wait(100);
         await press('BTN_REFRESH'); assert.equal(p.state.writes.length, 0);
+        // ---- Time correction: opens first, every step is applied at once ----
+        await shot('time-off');
+        await target('time-toggle'); await wait(20); assert.equal(dsp.config.align.enabled, true); assert.equal(dsp.config.enabled, true);
+        await press('BTN_INC'); assert(Math.abs(dsp.config.align.leftUs - 20.83) < 0.01, 'one step = one sample');
+        await target('time-plus10'); await wait(20); await target('time-plus10'); await wait(20);
+        assert(Math.abs(dsp.config.align.leftUs - 1020.83) < 0.02);
+        await press('BTN_NEXT'); await press('BTN_DEC'); assert.equal(dsp.config.align.rightUs, 0, 'never below zero');
+        await press('BTN_NEXT'); for (let i = 0; i < 4; i++) { await target('time-plus10'); await wait(20); }
+        assert(Math.abs(dsp.config.align.subUs - 2000) < 0.1);
+        await press('BTN_NEXT'); await press('BTN_INC'); assert.equal(dsp.config.align.crossoverHz, 85);
+        await shot('time-on');
+        const kept = JSON.stringify(dsp.config.align);
+        await press('BTN_APPLY'); assert.equal(dsp.config.align.enabled, false); await press('BTN_APPLY');
+        assert.equal(JSON.stringify(dsp.config.align), kept, 'switching off keeps the delays');
+        { const c = JSON.parse(JSON.stringify(dsp.config)); c.enabled = false; dsp.set(c, dsp.revision); await press('BTN_REFRESH'); }
+        await tab(0);
         // ---- DSP: 15 bands, frequency on the 1/12-octave grid, Q, filter type, preamp ----
         assert.equal(dsp.config.bands.length, 15);
         await shot('dsp-15-bands');
@@ -81,7 +100,7 @@ async function main() {
         await target('dsp-on'); assert.equal(dsp.config.enabled, true, 'DSP ON must commit immediately');
         await target('dsp-bypass'); assert.equal(dsp.config.enabled, false, 'BYPASS must commit immediately');
         // ---- BMW sound: automatic detection, read-only ----
-        for (let i = 0; i < 3; i++) await press('BTN_PAGE'); // DSP -> tone -> profiles -> setup
+        await tab(3);
         await shot('setup-idle');
         await press('BTN_APPLY');                            // Erkennung starten
         await shot('setup-recording');
@@ -96,22 +115,24 @@ async function main() {
         assert.equal(state().bindings.treble.high, 10);
         assert.equal(p.state.writes.length, 0, 'detection must never write');
         // ---- BMW-Klang uses the detected controls ----
-        for (let i = 0; i < 4; i++) await press('BTN_PAGE'); // setup -> diag -> carplay -> DSP -> tone
+        await tab(1);
         await shot('tone-live');
         await press('BTN_INC'); assert.equal(p.state.system[30], 0, 'edits are staged');
         await press('BTN_APPLY'); assert.equal(p.state.system[30], 1);
         // ---- Profiles ----
-        await press('BTN_PAGE');
+        await tab(2);
+        await shot('presets');
         await press('BTN_NEXT'); await press('BTN_NEXT'); await press('BTN_NEXT');
         await press('BTN_DEC'); assert.equal(state().dspProfiles['1'].config.bands.length, 15);
         await press('BTN_PROFILE_EDIT'); await press('BTN_INC'); await press('BTN_APPLY');
-        assert.equal(state().dspProfiles['1'].name, 'Qrofil 1');
+        assert.equal(state().dspProfiles['1'].name, 'Qreset 1');
         const altered = JSON.parse(JSON.stringify(dsp.config)); altered.bands[0].gainDb = 6; dsp.set(altered, dsp.revision);
         p.state.system[30] = 0; await press('BTN_REFRESH'); await press('BTN_INC');
         assert.equal(dsp.config.bands[0].gainDb, 6, 'profile preview does not write');
         await press('BTN_APPLY'); assert.equal(dsp.config.bands[0].gainDb, 0); assert.equal(p.state.system[30], 0, 'DSP profile leaves native BMW values alone');
         // ---- CarPlay tab ----
-        for (let i = 0; i < 3; i++) await press('BTN_PAGE'); // profiles -> setup -> diag -> carplay
+        assert.equal(JSON.stringify(dsp.config.align), kept, 'a preset never changes the delays');
+        await tab(5);
         await shot('carplay-off');
         await press('BTN_APPLY');
         assert.equal(carplayCalls.length, 0, 'no standstill confirmation: nothing is switched');
@@ -126,7 +147,7 @@ async function main() {
         speed({ speedVehicleCentreOfGravity: 0 });
         await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls[1].action, 'disable');
         // ---- Diagnose ----
-        await press('BTN_PAGE'); for (let i = 0; i < 4; i++) await press('BTN_PAGE');
+        await tab(4);
         await press('BTN_APPLY');
         const diagnostic = JSON.parse(fs.readFileSync(path.join(dataDir, 'equalizer-diagnostics.json')));
         assert.equal(diagnostic.app, 'equalizer'); assert(!JSON.stringify(diagnostic).includes('VIN'));

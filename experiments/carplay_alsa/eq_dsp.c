@@ -17,11 +17,27 @@ void mgu_eq_defaults(MguEqConfig *config) {
     memset(config, 0, sizeof(*config));
     config->auto_headroom = 1;
     config->band_count = MGU_EQ_DEFAULT_BANDS;
+    config->align.crossover_hz = 80;
     for (int i = 0; i < MGU_EQ_DEFAULT_BANDS; ++i) {
         config->bands[i].frequency_hz = initial_hz[i];
         config->bands[i].q = 1.4;
         config->bands[i].type = MGU_EQ_PEAK;
     }
+}
+
+static int align_valid(const MguAlignConfig *a) {
+    if (a->enabled != 0 && a->enabled != 1) return 0;
+    if (!a->enabled) return 1;
+    if (!finite_value(a->crossover_hz) || a->crossover_hz < 40 || a->crossover_hz > 250) return 0;
+    for (int ch = 0; ch < MGU_EQ_MAX_CHANNELS; ++ch)
+        if (!finite_value(a->low_us[ch]) || a->low_us[ch] < 0 || a->low_us[ch] > MGU_ALIGN_MAX_US ||
+            !finite_value(a->high_us[ch]) || a->high_us[ch] < 0 || a->high_us[ch] > MGU_ALIGN_MAX_US) return 0;
+    return 1;
+}
+/* The crossover must run on both sides or on neither: its phase shift on one
+ * side only would itself move the stereo image. */
+static int align_splits(const MguAlignConfig *a) {
+    return a->enabled && (a->low_us[0] != a->high_us[0] || a->low_us[1] != a->high_us[1]);
 }
 
 int mgu_eq_valid(const MguEqConfig *config, unsigned sample_rate) {
@@ -30,7 +46,8 @@ int mgu_eq_valid(const MguEqConfig *config, unsigned sample_rate) {
     if ((config->enabled != 0 && config->enabled != 1) ||
         (config->auto_headroom != 0 && config->auto_headroom != 1) ||
         config->band_count < 1 || config->band_count > MGU_EQ_MAX_BANDS ||
-        !finite_value(config->preamp_db) || config->preamp_db < -24 || config->preamp_db > 0) return 0;
+        !finite_value(config->preamp_db) || config->preamp_db < -24 || config->preamp_db > 0 ||
+        !align_valid(&config->align)) return 0;
     for (unsigned i = 0; i < config->band_count; ++i) {
         const MguEqBand *b = &config->bands[i];
         const double max_q = b->type == MGU_EQ_PEAK ? 10 : 2;
@@ -97,13 +114,15 @@ double mgu_eq_response_db(const MguEqConfig *config, unsigned sample_rate, doubl
  * are computed once: this runs on every reconfiguration in the audio thread. */
 double mgu_eq_headroom_db(const MguEqConfig *config) {
     if (!config->auto_headroom) return config->preamp_db;
+    /* The crossover's phase shift can raise sample peaks although its level is flat. */
+    const double base = config->preamp_db - (align_splits(&config->align) ? MGU_ALIGN_HEADROOM_DB : 0);
     MguEqBiquad coef[MGU_EQ_MAX_BANDS];
     int boosted = 0;
     for (unsigned i = 0; i < config->band_count; ++i) {
         mgu_eq_coefficients(&config->bands[i], 48000, &coef[i]);
         if (config->bands[i].gain_db > 0) boosted = 1;
     }
-    if (!boosted) return config->preamp_db;   /* cuts only: the curve never exceeds 0 dB */
+    if (!boosted) return base;   /* cuts only: the curve never exceeds 0 dB */
     double peak = 0;
     for (int i = 0; i <= 120; ++i) {
         const Trig t = trig_at(48000, 20.0 * pow(1000.0, i / 120.0));
@@ -115,7 +134,48 @@ double mgu_eq_headroom_db(const MguEqConfig *config) {
         const double db = curve_db(config, coef, &t);
         if (db > peak) peak = db;
     }
-    return config->preamp_db - round(peak * 100.0) / 100.0;
+    return base - round(peak * 100.0) / 100.0;
+}
+
+static unsigned delay_frames(double us, unsigned sample_rate) {
+    return (unsigned)lround(us * sample_rate / 1e6);
+}
+static void make_align(MguAlign *a, unsigned sample_rate, const MguAlignConfig *c) {
+    a->enabled = c->enabled;
+    if (!c->enabled) return;
+    a->split = align_splits(c);
+    for (int ch = 0; ch < MGU_EQ_MAX_CHANNELS; ++ch) {
+        a->low_frames[ch] = delay_frames(c->low_us[ch], sample_rate);
+        a->high_frames[ch] = delay_frames(c->high_us[ch], sample_rate);
+    }
+    /* 2nd-order Butterworth sections (Q = 1/sqrt 2), cascaded twice = LR4. */
+    const double w = 2.0 * M_PI * c->crossover_hz / sample_rate, cw = cos(w);
+    const double alpha = sin(w) / sqrt(2.0), a0 = 1.0 + alpha;
+    const double a1 = -2.0 * cw / a0, a2 = (1.0 - alpha) / a0;
+    const MguEqBiquad lp = {(1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, a1, a2};
+    const MguEqBiquad hp = {(1 + cw) / 2 / a0, -(1 + cw) / a0, (1 + cw) / 2 / a0, a1, a2};
+    a->lowpass = lp; a->highpass = hp;
+}
+static double section(const MguEqBiquad *c, double *z, double x) {
+    const double y = c->b0 * x + z[0];
+    z[0] = c->b1 * x - c->a1 * y + z[1];
+    z[1] = c->b2 * x - c->a2 * y;
+    if (fabs(z[0]) < 1e-30) z[0] = 0;
+    if (fabs(z[1]) < 1e-30) z[1] = 0;
+    return y;
+}
+static double align_sample(MguAlign *a, double x, unsigned ch) {
+    if (!a->enabled) return x;
+    const unsigned pos = a->pos[ch], mask = MGU_ALIGN_RING - 1;
+    a->pos[ch] = (pos + 1) & mask;
+    if (!a->split) {
+        a->low[ch][pos] = (float)x;
+        return a->low[ch][(pos - a->low_frames[ch]) & mask];
+    }
+    double (*z)[2] = a->z[ch];
+    a->low[ch][pos] = (float)section(&a->lowpass, z[1], section(&a->lowpass, z[0], x));
+    a->high[ch][pos] = (float)section(&a->highpass, z[3], section(&a->highpass, z[2], x));
+    return (double)a->low[ch][(pos - a->low_frames[ch]) & mask] + a->high[ch][(pos - a->high_frames[ch]) & mask];
 }
 
 static void make_bank(MguEqBank *bank, unsigned sample_rate, const MguEqConfig *config) {
@@ -125,6 +185,7 @@ static void make_bank(MguEqBank *bank, unsigned sample_rate, const MguEqConfig *
     bank->linear_gain = pow(10.0, mgu_eq_headroom_db(config) / 20.0);
     for (unsigned i = 0; i < config->band_count; ++i)
         mgu_eq_coefficients(&config->bands[i], sample_rate, &bank->biquads[i]);
+    make_align(&bank->align, sample_rate, &config->align);
 }
 
 static double filter_sample(MguEqBank *bank, double input, unsigned channel) {
@@ -139,7 +200,7 @@ static double filter_sample(MguEqBank *bank, double input, unsigned channel) {
         if (fabs(bank->z2[channel][i]) < 1e-30) bank->z2[channel][i] = 0;
         x = y;
     }
-    return x;
+    return align_sample(&bank->align, x, channel);
 }
 
 int mgu_eq_init(MguEqDsp *dsp, unsigned sample_rate, unsigned channels, const MguEqConfig *config) {
@@ -153,17 +214,16 @@ int mgu_eq_init(MguEqDsp *dsp, unsigned sample_rate, unsigned channels, const Mg
 }
 
 static void begin_transition(MguEqDsp *dsp, const MguEqConfig *config) {
-    MguEqBank next;
-    make_bank(&next, dsp->sample_rate, config);
+    /* Built in place: a bank holds the delay lines and is too big for an audio thread's stack. */
+    dsp->previous = dsp->current;
+    make_bank(&dsp->current, dsp->sample_rate, config);
     const unsigned used = dsp->history_count < MGU_EQ_HISTORY_FRAMES ? dsp->history_count : MGU_EQ_HISTORY_FRAMES;
     const unsigned start = (dsp->history_pos + MGU_EQ_HISTORY_FRAMES - used) % MGU_EQ_HISTORY_FRAMES;
     for (unsigned frame = 0; frame < used; ++frame) {
         const unsigned pos = (start + frame) % MGU_EQ_HISTORY_FRAMES;
         for (unsigned ch = 0; ch < dsp->channels; ++ch)
-            filter_sample(&next, dsp->history[pos][ch], ch);
+            filter_sample(&dsp->current, dsp->history[pos][ch], ch);
     }
-    dsp->previous = dsp->current;
-    dsp->current = next;
     dsp->fading = 1;
     dsp->fade_remaining = dsp->fade_frames;
 }

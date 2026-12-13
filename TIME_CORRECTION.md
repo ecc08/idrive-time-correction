@@ -1,0 +1,54 @@
+# Time correction for CarPlay music (iDrive 7)
+
+A modified copy of NamelsMissing's Equalizer DSP (GPL-3.0) with a **Time** tab.
+
+**Status: built and tested on a Mac, never run in a car.** The compiled filter (`libmgu_cp_live.so`) has the right format for the
+head unit, but it has not been executed yet: that needs a Linux PC, which the automatic checks on GitHub provide.
+Do not install it before those checks pass.
+
+## Before installing
+
+- iDrive 7 with root access and [MGU Store](https://github.com/robertnisipeanu/mgu-store).
+- If the original Equalizer DSP is installed, switch its CarPlay filter off first. This app replaces it and uses the same ID, so do not update it from the original source.
+- `idrive7-renderd` and `mgu-inputgate` from `cauliflowermossgrape/idrive7-apps`.
+
+## First start (parked)
+
+1. Kicker gain down, volume low.
+2. Open Time Correction, go to **CarPlay**, and tap **Switch CarPlay filter on** twice. CarPlay restarts and is gone for about 10 seconds.
+3. Play music. The tab should show *Loaded* and *DSP active*. If the filter crashes CarPlay, it is meant to switch itself off.
+4. Check a call, Siri and a navigation prompt before driving.
+
+To undo everything: **Switch CarPlay filter off**, then uninstall the app and the DSP service in MGU Store.
+
+## Controls
+
+| Control | Range | What it does |
+|---|---|---|
+| Left / Right speakers | 0 to 5 ms | Delays that side above the crossover |
+| Subwoofer + | 0 to 5 ms | Delays the speakers so the trunk subs catch up |
+| Subwoofer - | 0 to 5 ms | Delays the bass instead |
+| Crossover | 40 to 250 Hz | Where bass and speakers are split |
+
+1 ms is about 13.5 inches. The small step is one audio sample, about 0.02 ms or 0.3 inch.
+With any delay set, the music plays 2 dB quieter to leave room for peaks.
+
+The split is by frequency, not by speaker. BMW's underseat woofers also play bass, so they move together with the trunk subs.
+
+## Tuning (parked, car in its normal listening state)
+
+1. Turn the Kicker's gain and the volume down. Set the Kicker's bass boost to zero and the EQ flat.
+2. Set the Time tab's crossover close to the Kicker's low-pass setting. 80 Hz is a good start.
+3. **Left/right:** play a track with a centred voice. Add delay to the side nearest you until the voice sits in the middle of the dash. On a left-hand-drive car that is the left side, often around 0.5 to 1.5 ms.
+4. **Subwoofer:** play a steady tone at the crossover frequency. From the driver's seat, step the Subwoofer control and keep the loudest setting. Then flip the Kicker's phase or polarity and repeat. Keep the better of the two.
+5. Check with real music: kick drums should sound like one hit from the front.
+6. Compare with **Time correction ON/OFF**, then bring the Kicker's gain back up slowly.
+
+A phone app that shows sound level makes step 4 easier.
+
+## Limits
+
+- CarPlay music only. The original filter was tested in a car with wireless CarPlay. Wired should use the same audio path but is untested. If wired music arrives in an unsupported format, it plays without correction.
+- Radio, Bluetooth, calls and Siri are unchanged.
+- The Harman Kardon amp may apply its own delays after this. Tune by ear or measurement, not by tape measure alone.
+- Each tweeter, midrange or rear speaker cannot be set separately.

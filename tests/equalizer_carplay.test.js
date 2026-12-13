@@ -113,16 +113,16 @@ async function main() {
         const w = world({ preflight: 'ERROR: ld.so: object cannot be preloaded' }), cp = w.make();
         try {
             const old = w.sys.pid;
-            await assert.rejects(cp.setEnabled(true), /Ladetest/);
+            await assert.rejects(cp.setEnabled(true), /Load test/);
             assert.strictEqual(w.sys.pid, old); assert(!w.sys.calls.some((c) => c.indexOf('kill') === 0));
             assert.strictEqual(envOf(w), null); assert(fs.existsSync(dropinOf(w)));
-            assert.strictEqual(cp.status().enabled, false); assert(/Ladetest/.test(cp.status().reason));
+            assert.strictEqual(cp.status().enabled, false); assert(/Load test/.test(cp.status().reason));
         } finally { cp.stop(); w.cleanup(); }
     });
     await test('a filter that does not appear in the new process is rolled back to original CarPlay', async () => {
         const w = world({ mapOk: false }), cp = w.make();
         try {
-            await assert.rejects(cp.setEnabled(true), /nicht geladen/);
+            await assert.rejects(cp.setEnabled(true), /not loaded/);
             assert.strictEqual(envOf(w), null);
             assert.strictEqual(w.sys.active, 'active'); assert(w.sys.pid > 0);
             assert.strictEqual(cp.status().enabled, false);
@@ -186,7 +186,7 @@ async function main() {
             await reboot(w); assert.strictEqual(w.prepared, 'guard');
             assert.strictEqual(envOf(w), null);
             const st = w.make().status();
-            assert.strictEqual(st.enabled, false); assert(/zweimal/.test(st.reason));
+            assert.strictEqual(st.enabled, false); assert(/two starts/.test(st.reason));
             assert(fs.readFileSync(path.join(w.dirs.proc, String(w.sys.pid), 'maps'), 'utf8').indexOf('libmgu_cp_live') < 0);
         } finally { w.cleanup(); }
     });
@@ -246,7 +246,7 @@ async function main() {
         const w = world({ dropin: false }), cp = w.make();
         try {
             const old = w.sys.pid;
-            await assert.rejects(cp.setEnabled(true), /neu installieren/);
+            await assert.rejects(cp.setEnabled(true), /Reinstall/);
             assert.strictEqual(w.sys.pid, old); assert.strictEqual(envOf(w), null); assert(!fs.existsSync(dropinOf(w)));
             assert(!w.sys.calls.some((x) => x.indexOf('kill') === 0 || x.indexOf('su ') === 0));
         } finally { cp.stop(); w.cleanup(); }
@@ -277,7 +277,7 @@ async function main() {
             const s = new Service({ runtime: path.join(root, 'run'), stateFile: path.join(root, 'settings.json'),
                 carplay: { libPath: path.join(root, 'none.so'), runtimeDir: path.join(root, 'cp'), dropinDir: path.join(root, 'd'), watch: false } });
             const st = s.status();
-            assert.strictEqual(st.version, '0.4.2'); assert.strictEqual(st.revision, 5);
+            assert.strictEqual(st.version, '0.5.0'); assert.strictEqual(st.revision, 5);
             assert.strictEqual(st.config.bands.length, 15); assert(st.config.bands.some((b) => b.frequencyHz === 100 && b.gainDb === 6.5));
             assert.strictEqual(st.maxBands, 16); assert.deepStrictEqual(st.bandTypes, ['peak', 'lowshelf', 'highshelf']);
             assert.strictEqual(st.carplay.enabled, false); assert.strictEqual(st.carplay.libraryPresent, false);

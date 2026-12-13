@@ -5,12 +5,12 @@ const CAREQ = 'de.bmw.infotainment.am.carequalizing.CarSpecificEqualizingData';
 
 function checked(reply) {
     // Native signal wrappers may expose the success enum as numeric 0 or textual E_OK.
-    if (!reply || (reply.amError !== 0 && reply.amError !== 6 && reply.amError !== 'E_OK')) throw new Error('Audio-Manager: ' + (reply && reply.amError !== undefined ? 'Fehler ' + reply.amError : 'keine gültige Antwort'));
+    if (!reply || (reply.amError !== 0 && reply.amError !== 6 && reply.amError !== 'E_OK')) throw new Error('Audio manager: ' + (reply && reply.amError !== undefined ? 'Error ' + reply.amError : 'no valid answer'));
     return reply;
 }
 function array(reply, key) {
     checked(reply);
-    if (!Array.isArray(reply[key])) throw new Error('Audio-Antwort enthält keine Werteliste: ' + key);
+    if (!Array.isArray(reply[key])) throw new Error('The audio answer has no value list: ' + key);
     return reply[key];
 }
 
@@ -60,7 +60,7 @@ class Audio {
                 .map((p) => ({ kind: 'system', entity: 0, key: p.type, value: p.value })));
             try {
                 const sinks = array(await this.call(this.command, 'getListMainSinks'), 'listMainSinks');
-                if (sinks.length > 100) throw new Error('Zu viele Audioausgänge.');
+                if (sinks.length > 100) throw new Error('Too many audio outputs.');
                 for (const sink of sinks) {
                     if (!Number.isInteger(sink.sinkID) || sink.sinkID < 1 || sink.sinkID > 65535) continue;
                     await attempt('sink:' + sink.sinkID, async () => array(await this.call(this.command, 'getListMainSinkSoundProperties', { sinkID: sink.sinkID }), 'listSoundProperties')
@@ -76,25 +76,25 @@ class Audio {
         return { at: Date.now(), points, scopes, errors };
     }
     async writePoint(b, value) {
-        if (!C.validBinding(b) || !C.rawValue(value) || value < b.low || value > b.high) throw new Error('Wert außerhalb des gelernten Bereichs.');
+        if (!C.validBinding(b) || !C.rawValue(value) || value < b.low || value > b.high) throw new Error('Value is outside the learned range.');
         if (b.kind === 'car') {
-            if (!this.car[b.entity]) throw new Error('Audio-Schnittstelle nicht verbunden.');
+            if (!this.car[b.entity]) throw new Error('Audio interface not connected.');
             return this.call(this.car[b.entity], 'setEQData', { eqData: value, eqKey: b.key });
         }
-        if (!this.command) throw new Error('Audio-Manager nicht verbunden.');
+        if (!this.command) throw new Error('Audio manager not connected.');
         return b.kind === 'system' ? this.call(this.command, 'setSystemProperty', { property: { type: b.key, value } })
             : this.call(this.command, 'setMainSinkSoundProperty', { sinkID: b.entity, soundProperty: { type: b.key, value } });
     }
     async readBinding(b) {
         if (b.kind === 'car') {
             const r = await this.call(this.car[b.entity], 'getEQData', { eqKey: b.key });
-            if (!C.rawValue(r.eqData)) throw new Error('Ungültiger Rücklesewert.');
+            if (!C.rawValue(r.eqData)) throw new Error('Invalid value read back.');
             return r.eqData;
         }
         const r = b.kind === 'system' ? await this.call(this.command, 'getListSystemProperties')
             : await this.call(this.command, 'getListMainSinkSoundProperties', { sinkID: b.entity });
         const found = array(r, b.kind === 'system' ? 'listSystemProperties' : 'listSoundProperties').filter((p) => p.type === b.key);
-        if (found.length !== 1 || !C.rawValue(found[0].value)) throw new Error('Regler nicht mehr vorhanden.');
+        if (found.length !== 1 || !C.rawValue(found[0].value)) throw new Error('The control no longer exists.');
         return found[0].value;
     }
     async verify(b, expected) {
@@ -104,15 +104,15 @@ class Audio {
             last = await this.readBinding(b);
             if (last === expected) return;
         }
-        throw new Error('Rücklesen weicht ab: erwartet ' + expected + ', erhalten ' + last);
+        throw new Error('Read-back differs: expected ' + expected + ', got ' + last);
     }
     async apply(bindings, draft, base) {
-        if (this.writing) throw new Error('Übernahme läuft bereits.');
+        if (this.writing) throw new Error('Already applying.');
         const ids = Object.keys(draft), seen = {};
         if (!ids.length) return { count: 0 };
         for (const id of ids) {
             const b = bindings[id], value = draft[id];
-            if (!C.validBinding(b) || b.control !== id || seen[b.id] || !C.rawValue(value) || value < b.low || value > b.high || !C.rawValue(base[id])) throw new Error('Ungültige Reglerzuordnung oder Werte.');
+            if (!C.validBinding(b) || b.control !== id || seen[b.id] || !C.rawValue(value) || value < b.low || value > b.high || !C.rawValue(base[id])) throw new Error('Invalid control assignment or values.');
             seen[b.id] = true;
         }
         this.writing = true;
@@ -121,7 +121,7 @@ class Audio {
             // Validate every target and check external edits before the first mutation.
             for (const id of ids) {
                 const b = bindings[id], raw = await this.readBinding(b);
-                if (raw < b.low || raw > b.high || raw !== base[id]) throw new Error('Klang wurde außerhalb der App verändert. Neu lesen und erneut einstellen.');
+                if (raw < b.low || raw > b.high || raw !== base[id]) throw new Error('The sound was changed outside the app. Read again and set it again.');
                 originals[id] = raw;
             }
             for (const id of ids) {
@@ -143,7 +143,7 @@ class Audio {
                 try { await this.verify(bindings[id], originals[id]); }
                 catch (restoreError) { if (failed.indexOf(id) < 0) failed.push(id); this.note(restoreError); }
             }
-            const error = new Error(String(e.message || e) + (attempted.length ? failed.length ? ' Wiederherstellung unbestätigt: ' + failed.join(', ') : ' Vorherige Werte wiederhergestellt.' : ''));
+            const error = new Error(String(e.message || e) + (attempted.length ? failed.length ? ' Restore not confirmed: ' + failed.join(', ') : ' Previous values restored.' : ''));
             error.rollbackFailed = failed; this.note(error); throw error;
         } finally { this.writing = false; }
     }

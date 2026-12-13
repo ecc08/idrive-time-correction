@@ -1,3 +1,15 @@
+# Time Correction for BMW iDrive 7
+
+Left/right delay and subwoofer alignment for CarPlay music. See [TIME_CORRECTION.md](TIME_CORRECTION.md).
+
+**Based on [NamelsMissing/mgu-apps](https://github.com/NamelsMissing/mgu-apps)**, whose Equalizer DSP provides the CarPlay
+filter, the equalizer and the BMW sound controls. This is a modified version and is not made or supported by NamelsMissing or BMW.
+What was changed is listed in [NOTICE.md](NOTICE.md). License: GPL-3.0-only, see [LICENSE](LICENSE).
+
+The rest of this page is the original project's README. Its other apps are not offered from this copy.
+
+---
+
 # MGU Apps for BMW iDrive 7
 
 Community-made apps for **BMW iDrive 7** head units (**MGU**). You install and update them through **[MGU Store](https://github.com/robertnisipeanu/mgu-store)** directly in the car.

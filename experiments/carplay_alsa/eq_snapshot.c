@@ -14,6 +14,8 @@
 static const char MAGIC[8] = {'M', 'G', 'E', 'Q', 'S', 'N', 'P', '1'};
 #define V1_CRC 200
 #define V2_CRC 552
+#define V3_ALIGN_AT 552   /* f64 crossover, f64 low L, low R, high L, high R, u32 reserved, u32 CRC */
+#define V3_CRC 596
 #define V2_BANDS_AT 40
 #define V2_BAND_SIZE 32
 
@@ -45,9 +47,10 @@ static void put_f64(unsigned char *p, double v) {
 }
 
 int mgu_eq_snapshot_parse(const unsigned char *data, size_t len, MguEqSnapshot *out) {
-    if (!data || !out || (len != MGU_EQ_SNAPSHOT_V1_SIZE && len != MGU_EQ_SNAPSHOT_V2_SIZE)) return MGU_EQ_SNAP_ESIZE;
-    const uint32_t layout = len == MGU_EQ_SNAPSHOT_V1_SIZE ? 1 : 2;
-    const size_t crc_at = layout == 1 ? V1_CRC : V2_CRC;
+    if (!data || !out || (len != MGU_EQ_SNAPSHOT_V1_SIZE && len != MGU_EQ_SNAPSHOT_V2_SIZE &&
+                          len != MGU_EQ_SNAPSHOT_V3_SIZE)) return MGU_EQ_SNAP_ESIZE;
+    const uint32_t layout = len == MGU_EQ_SNAPSHOT_V1_SIZE ? 1 : len == MGU_EQ_SNAPSHOT_V2_SIZE ? 2 : 3;
+    const size_t crc_at = layout == 1 ? V1_CRC : layout == 2 ? V2_CRC : V3_CRC;
     if (memcmp(data, MAGIC, 8) || get_u32(data + 8) != layout ||
         get_u32(data + 12) != len) return MGU_EQ_SNAP_ELAYOUT;
     if (get_u32(data + crc_at) != mgu_eq_crc32(data, crc_at)) return MGU_EQ_SNAP_ECRC;
@@ -85,6 +88,16 @@ int mgu_eq_snapshot_parse(const unsigned char *data, size_t len, MguEqSnapshot *
             s.config.bands[i].type = (int)get_u32(b + 24);
         }
     }
+    if (layout == 3) {
+        const unsigned char *a = data + V3_ALIGN_AT;
+        if (get_u32(a + 40)) return MGU_EQ_SNAP_ECONFIG;
+        s.config.align.enabled = 1;
+        s.config.align.crossover_hz = get_f64(a);
+        for (int ch = 0; ch < 2; ++ch) {
+            s.config.align.low_us[ch] = get_f64(a + 8 + 8 * ch);
+            s.config.align.high_us[ch] = get_f64(a + 24 + 8 * ch);
+        }
+    }
     /* Same limits as core.js; every band is far below Nyquist at 44.1 kHz and up. */
     if (!mgu_eq_valid(&s.config, 44100)) return MGU_EQ_SNAP_ECONFIG;
     *out = s;
@@ -93,10 +106,12 @@ int mgu_eq_snapshot_parse(const unsigned char *data, size_t len, MguEqSnapshot *
 
 int mgu_eq_snapshot_encode(const MguEqConfig *config, uint32_t revision, unsigned char *out) {
     if (!config || !out || !mgu_eq_valid(config, 44100)) return MGU_EQ_SNAP_ECONFIG;
-    memset(out, 0, MGU_EQ_SNAPSHOT_V2_SIZE);
+    const int v3 = config->align.enabled;
+    const uint32_t size = v3 ? MGU_EQ_SNAPSHOT_V3_SIZE : MGU_EQ_SNAPSHOT_V2_SIZE, crc_at = v3 ? V3_CRC : V2_CRC;
+    memset(out, 0, size);
     memcpy(out, MAGIC, 8);
-    put_u32(out + 8, 2);
-    put_u32(out + 12, MGU_EQ_SNAPSHOT_V2_SIZE);
+    put_u32(out + 8, v3 ? 3 : 2);
+    put_u32(out + 12, size);
     put_u32(out + 16, revision);
     put_u32(out + 20, (config->enabled ? 1u : 0u) | (config->auto_headroom ? 2u : 0u));
     put_f64(out + 24, config->preamp_db);
@@ -108,7 +123,14 @@ int mgu_eq_snapshot_encode(const MguEqConfig *config, uint32_t revision, unsigne
         put_f64(b + 16, config->bands[i].q);
         put_u32(b + 24, (uint32_t)config->bands[i].type);
     }
-    put_u32(out + V2_CRC, mgu_eq_crc32(out, V2_CRC));
+    if (v3) {
+        put_f64(out + V3_ALIGN_AT, config->align.crossover_hz);
+        for (int ch = 0; ch < 2; ++ch) {
+            put_f64(out + V3_ALIGN_AT + 8 + 8 * ch, config->align.low_us[ch]);
+            put_f64(out + V3_ALIGN_AT + 24 + 8 * ch, config->align.high_us[ch]);
+        }
+    }
+    put_u32(out + crc_at, mgu_eq_crc32(out, crc_at));
     return MGU_EQ_SNAP_OK;
 }
 
@@ -121,7 +143,8 @@ int mgu_eq_snapshot_read(const char *path, MguEqSnapshot *out) {
     int rc = MGU_EQ_SNAP_EIO;
     /* Raw syscall: glibc 2.27 on the MGU exports no fstat symbol (only __fxstat). */
     if (syscall(SYS_fstat, fd, &st) == 0 && S_ISREG(st.st_mode)) {
-        if (st.st_size != MGU_EQ_SNAPSHOT_V1_SIZE && st.st_size != MGU_EQ_SNAPSHOT_V2_SIZE) rc = MGU_EQ_SNAP_ESIZE;
+        if (st.st_size != MGU_EQ_SNAPSHOT_V1_SIZE && st.st_size != MGU_EQ_SNAPSHOT_V2_SIZE &&
+            st.st_size != MGU_EQ_SNAPSHOT_V3_SIZE) rc = MGU_EQ_SNAP_ESIZE;
         else {
             size_t got = 0;
             while (got < sizeof buf) {

@@ -57,7 +57,7 @@ static int g_format = -1, g_access = -1;
 static unsigned g_channels, g_rate;
 static int g_negotiated;
 static _Atomic(int) g_armed;
-static MguEqDsp g_dsp;
+static MguEqDsp g_dsp, g_rollback;  /* g_lock; static because they are too big for the audio thread's stack */
 static _Atomic(uint64_t) g_write_calls, g_processed_frames, g_bypassed_frames;
 static _Atomic(uint64_t) g_mmap_calls, g_unsupported, g_partials;
 static _Thread_local uint8_t g_scratch[MAX_WRITE_FRAMES * 2 * 4];
@@ -150,6 +150,11 @@ static int config_equal(const MguEqConfig *a, const MguEqConfig *b) {
     for (unsigned i = 0; i < a->band_count; ++i)
         if (a->bands[i].frequency_hz != b->bands[i].frequency_hz || a->bands[i].gain_db != b->bands[i].gain_db ||
             a->bands[i].q != b->bands[i].q || a->bands[i].type != b->bands[i].type) return 0;
+    if (a->align.enabled != b->align.enabled) return 0;
+    if (!a->align.enabled) return 1;
+    if (a->align.crossover_hz != b->align.crossover_hz) return 0;
+    for (int ch = 0; ch < MGU_EQ_MAX_CHANNELS; ++ch)
+        if (a->align.low_us[ch] != b->align.low_us[ch] || a->align.high_us[ch] != b->align.high_us[ch]) return 0;
     return 1;
 }
 /* Producer, g_bridge_lock held. Publishes only real state changes. */
@@ -462,7 +467,7 @@ static snd_pcm_sframes_t filter_write(snd_pcm_t *pcm, const void *buf,
         pthread_mutex_unlock(&g_lock);
         return original(pcm, buf, frames);
     }
-    MguEqDsp previous = g_dsp; /* rollback snapshot for short/error writes */
+    g_rollback = g_dsp; /* rollback snapshot for short/error writes */
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     const int dsp_rc = mgu_eq_process(&g_dsp, g_format, buf, g_scratch, frames);
@@ -476,7 +481,7 @@ static snd_pcm_sframes_t filter_write(snd_pcm_t *pcm, const void *buf,
         while (v > cur && !atomic_compare_exchange_weak_explicit(&g_dsp_ns_max, &cur, v, memory_order_relaxed, memory_order_relaxed)) {}
     }
     if (dsp_rc != 0) {
-        g_dsp = previous;
+        g_dsp = g_rollback;
         atomic_fetch_add(&g_unsupported, 1);
         atomic_fetch_add(&g_bypassed_frames, frames);
         pthread_mutex_unlock(&g_lock);
@@ -488,7 +493,7 @@ static snd_pcm_sframes_t filter_write(snd_pcm_t *pcm, const void *buf,
     if (mix_on) { mgu_mix_commit(&g_mix, result); mix_stats(mixed); }
     if (result < (snd_pcm_sframes_t)frames) {
         atomic_fetch_add(&g_partials, 1);
-        g_dsp = previous;
+        g_dsp = g_rollback;
         if (result > 0)
             (void)mgu_eq_process(&g_dsp, g_format, buf, g_scratch, (size_t)result);
     }

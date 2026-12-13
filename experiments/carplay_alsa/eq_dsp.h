@@ -10,6 +10,10 @@
 #define MGU_EQ_DEFAULT_BANDS 15
 #define MGU_EQ_MAX_CHANNELS 2
 #define MGU_EQ_HISTORY_FRAMES 2048
+/* Time correction: longest delay and its ring (10 ms at 96 kHz = 960 frames). */
+#define MGU_ALIGN_MAX_US 10000.0
+#define MGU_ALIGN_RING 1024
+#define MGU_ALIGN_HEADROOM_DB 2.0
 
 typedef enum {
     MGU_EQ_PEAK = 0,
@@ -24,17 +28,39 @@ typedef struct {
     int type;               /* MguEqType */
 } MguEqBand;
 
+/* Time correction. Each side has one delay for the lows and one for the highs,
+ * split at crossover_hz with a 4th-order Linkwitz-Riley crossover. With equal
+ * low and high delays on both sides no crossover runs (pure delay).
+ * Index 0 = left, 1 = right. Delays are rounded to whole samples. */
+typedef struct {
+    int enabled;
+    double crossover_hz;    /* 40 .. 250 */
+    double low_us[MGU_EQ_MAX_CHANNELS];
+    double high_us[MGU_EQ_MAX_CHANNELS];
+} MguAlignConfig;
+
 typedef struct {
     int enabled;
     double preamp_db;
     int auto_headroom;
     unsigned band_count;    /* 1 .. MGU_EQ_MAX_BANDS */
     MguEqBand bands[MGU_EQ_MAX_BANDS];
+    MguAlignConfig align;
 } MguEqConfig;
 
 typedef struct {
     double b0, b1, b2, a1, a2;
 } MguEqBiquad;
+
+typedef struct {
+    int enabled, split;
+    unsigned low_frames[MGU_EQ_MAX_CHANNELS], high_frames[MGU_EQ_MAX_CHANNELS];
+    unsigned pos[MGU_EQ_MAX_CHANNELS];
+    MguEqBiquad lowpass, highpass;                /* each runs twice (LR4) */
+    double z[MGU_EQ_MAX_CHANNELS][4][2];          /* LP, LP, HP, HP */
+    float low[MGU_EQ_MAX_CHANNELS][MGU_ALIGN_RING];
+    float high[MGU_EQ_MAX_CHANNELS][MGU_ALIGN_RING];
+} MguAlign;
 
 typedef struct {
     MguEqBiquad biquads[MGU_EQ_MAX_BANDS];
@@ -43,6 +69,7 @@ typedef struct {
     unsigned band_count;
     double linear_gain;
     int enabled;
+    MguAlign align;
 } MguEqBank;
 
 typedef enum {

@@ -14,6 +14,21 @@ const R40 = [10, 10.6, 11.2, 11.8, 12.5, 13.2, 14, 15, 16, 17, 18, 19, 20, 21.2,
     31.5, 33.5, 35.5, 37.5, 40, 42.5, 45, 47.5, 50, 53, 56, 60, 63, 67, 71, 75, 80, 85, 90, 95];
 const FREQ_STEPS = [];
 for (const decade of [1, 10, 100, 1000]) R40.forEach((v) => { const hz = Math.round(v * decade * 10) / 10; if (hz >= 20 && hz <= 20000) FREQ_STEPS.push(hz); });
+// Time correction: leftUs / rightUs delay one side's highs (0..5 ms). subUs shifts
+// highs against lows at crossoverHz: > 0 delays the highs (subwoofer farther away),
+// < 0 delays the lows. The lows stay equal on both sides so a mono subwoofer sums cleanly.
+const ALIGN_MAX_US = 5000;
+const ALIGN_HEADROOM_DB = 2;
+function alignDefaults() { return { enabled: false, crossoverHz: 80, leftUs: 0, rightUs: 0, subUs: 0 }; }
+function alignDelays(a) {
+    const low = Math.max(0, -a.subUs), high = Math.max(0, a.subUs);
+    return { low: [low, low], high: [high + a.leftUs, high + a.rightUs] };
+}
+// Same rule as align_splits() in eq_dsp.c.
+function alignSplits(a) {
+    if (!a || !a.enabled) return false;
+    const d = alignDelays(a); return d.low[0] !== d.high[0] || d.low[1] !== d.high[1];
+}
 function defaults() { return { enabled: false, preampDb: 0, autoHeadroom: true,
     bands: FREQUENCIES.map((frequencyHz) => ({ frequencyHz, gainDb: 0, q: 1.4, type: 'peak' })) }; }
 // Seven-band configurations (before 0.3.0) keep their bands on the 15-band grid.
@@ -32,6 +47,7 @@ function migrate(v) {
         used[best] = true; next.bands[best] = { frequencyHz: b.frequencyHz, gainDb: b.gainDb, q: b.q, type: 'peak' };
     });
     next.bands.sort((a, b) => a.frequencyHz - b.frequencyHz);
+    if (v.align) next.align = v.align;
     return next;
 }
 function coefficients(rate, band) {
@@ -61,21 +77,22 @@ function response(v, rate, hz) {
 }
 function headroom(v) {
     if (!v.autoHeadroom) return v.preampDb;
+    const base = v.preampDb - (alignSplits(v.align) ? ALIGN_HEADROOM_DB : 0);
     let peak = 0;
     for (let i = 0; i <= 120; i++) peak = Math.max(peak, response(v, 48000, 20 * Math.pow(1000, i / 120)));
     v.bands.forEach((b) => { peak = Math.max(peak, response(v, 48000, b.frequencyHz)); });
-    return v.preampDb - Math.round(peak * 100) / 100;
+    return base - Math.round(peak * 100) / 100;
 }
 function request(op, opts) {
     opts = opts || {};
     return new Promise((resolve, reject) => {
         const socket = net.connect(path.join(opts.runtime || RUNTIME, 'control.sock')); let buf = '', done = false;
         const finish = (e, result) => { if (done) return; done = true; clearTimeout(timer); socket.destroy(); e ? reject(e) : resolve(result); };
-        const timer = setTimeout(() => finish(new Error('DSP-Dienst antwortet nicht')), opts.timeout || 2000);
+        const timer = setTimeout(() => finish(new Error('DSP service does not answer')), opts.timeout || 2000);
         socket.on('connect', () => socket.write(JSON.stringify(op) + '\n'));
-        socket.on('error', (e) => finish(e)); socket.on('end', () => { if (!done) finish(new Error('DSP-Verbindung vorzeitig beendet')); });
+        socket.on('error', (e) => finish(e)); socket.on('end', () => { if (!done) finish(new Error('DSP connection ended early')); });
         socket.on('data', (chunk) => {
-            buf += chunk.toString('utf8'); if (buf.length > 65536) return finish(new Error('DSP-Antwort zu groß'));
+            buf += chunk.toString('utf8'); if (buf.length > 65536) return finish(new Error('DSP answer too large'));
             const nl = buf.indexOf('\n'); if (nl < 0) return;
             try { const r = JSON.parse(buf.slice(0, nl)); if (!r.ok) throw new Error(r.error || 'DSP-Fehler'); finish(null, r.data); } catch (e) { finish(e); }
         });
@@ -99,21 +116,21 @@ class PcmFilter extends Transform {
         const socket = this.socket = net.connect(path.join(this.opts.runtime || RUNTIME, 'pcm.sock'));
         socket.on('connect', () => socket.write(JSON.stringify({ protocol: 1, format: 's16le', sampleRate: this.opts.sampleRate || 44100,
             channels: this.opts.channels || 2, source: this.opts.source || 'custom-app' }) + '\n'));
-        socket.on('error', (e) => this.fail(e)); socket.on('close', () => { if (!this.closing && !this.failed && !this.destroyed) this.fail(new Error('DSP-Stream getrennt')); });
+        socket.on('error', (e) => this.fail(e)); socket.on('close', () => { if (!this.closing && !this.failed && !this.destroyed) this.fail(new Error('DSP stream disconnected')); });
         socket.on('data', (chunk) => {
             if (this.failed || this.destroyed) return;
             if (!this.ready) {
                 this.rx = this.rx.length ? Buffer.concat([this.rx, chunk]) : chunk;
-                const nl = this.rx.indexOf(10); if (nl < 0) { if (this.rx.length > 1024) this.fail(new Error('DSP-Handshake zu groß')); return; }
-                try { const h = JSON.parse(this.rx.slice(0, nl).toString('utf8')); if (!h.ok || h.protocol !== 1) throw new Error('DSP-Protokoll abgewiesen'); }
+                const nl = this.rx.indexOf(10); if (nl < 0) { if (this.rx.length > 1024) this.fail(new Error('DSP handshake too large')); return; }
+                try { const h = JSON.parse(this.rx.slice(0, nl).toString('utf8')); if (!h.ok || h.protocol !== 1) throw new Error('DSP protocol rejected'); }
                 catch (e) { this.fail(e); return; }
                 this.rx = this.rx.slice(nl + 1); this.ready = true; this.send();
             } else this.rx = this.rx.length ? Buffer.concat([this.rx, chunk]) : chunk;
             if (this.rx.length < 4) return;
             const len = this.rx.readUInt32LE(0);
-            if (!this.pending || len !== this.pending.raw.length || len > 16384) return this.fail(new Error('DSP-Blockgröße stimmt nicht'));
+            if (!this.pending || len !== this.pending.raw.length || len > 16384) return this.fail(new Error('DSP block size mismatch'));
             if (this.rx.length < len + 4) return;
-            if (this.rx.length !== len + 4) return this.fail(new Error('Unerwartete DSP-Zusatzdaten'));
+            if (this.rx.length !== len + 4) return this.fail(new Error('Unexpected extra DSP data'));
             const out = this.rx.slice(4), p = this.pending; this.pending = null; this.rx = Buffer.alloc(0); clearTimeout(this.timer);
             this.push(out); p.cb();
         });
@@ -126,7 +143,7 @@ class PcmFilter extends Transform {
     block(raw, cb) {
         if (this.failed) { this.push(raw); return cb(); }
         this.pending = { raw, cb, sent: false };
-        this.timer = setTimeout(() => this.fail(new Error('DSP-Block-Zeitüberschreitung')), this.opts.timeout || 600);
+        this.timer = setTimeout(() => this.fail(new Error('DSP block timed out')), this.opts.timeout || 600);
         if (!this.socket) this.connect(); else this.send();
     }
     _transform(chunk, encoding, callback) {
@@ -148,4 +165,4 @@ class PcmFilter extends Transform {
     }
     _destroy(error, callback) { this.close(); this.pending = null; callback(error); }
 }
-module.exports = { defaults, migrate, coefficients, magnitude, response, headroom, FREQUENCIES, FREQ_STEPS, TYPES, MAX_BANDS, request, PcmFilter, RUNTIME };
+module.exports = { ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, defaults, migrate, coefficients, magnitude, response, headroom, FREQUENCIES, FREQ_STEPS, TYPES, MAX_BANDS, request, PcmFilter, RUNTIME };

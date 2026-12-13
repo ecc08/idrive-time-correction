@@ -6,17 +6,38 @@ const FREQUENCIES = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000
 const TYPES = ['peak', 'lowshelf', 'highshelf'];
 const MAX_BANDS = 16;
 const LEGACY_FREQUENCIES = [100, 200, 500, 1000, 2000, 5000, 10000];
+// Time correction: leftUs / rightUs delay one side's highs (0..5 ms). subUs shifts
+// highs against lows at crossoverHz: > 0 delays the highs (subwoofer farther away),
+// < 0 delays the lows. The lows stay equal on both sides so a mono subwoofer sums cleanly.
+const ALIGN_MAX_US = 5000;
+const ALIGN_HEADROOM_DB = 2;
+function alignDefaults() { return { enabled: false, crossoverHz: 80, leftUs: 0, rightUs: 0, subUs: 0 }; }
+function alignDelays(a) {
+    const low = Math.max(0, -a.subUs), high = Math.max(0, a.subUs);
+    return { low: [low, low], high: [high + a.leftUs, high + a.rightUs] };
+}
+// Same rule as align_splits() in eq_dsp.c.
+function alignSplits(a) {
+    if (!a || !a.enabled) return false;
+    const d = alignDelays(a); return d.low[0] !== d.high[0] || d.low[1] !== d.high[1];
+}
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const finite = (n) => typeof n === 'number' && isFinite(n);
 function defaults() {
     return { enabled: false, preampDb: 0, autoHeadroom: true,
         bands: FREQUENCIES.map((frequencyHz) => ({ frequencyHz, gainDb: 0, q: 1.4, type: 'peak' })) };
 }
+function validateAlign(a) {
+    const range = (x, lo, hi) => finite(x) && x >= lo && x <= hi;
+    if (!a || typeof a.enabled !== 'boolean' || !range(a.crossoverHz, 40, 250) || !range(a.leftUs, 0, ALIGN_MAX_US)
+        || !range(a.rightUs, 0, ALIGN_MAX_US) || !range(a.subUs, -ALIGN_MAX_US, ALIGN_MAX_US)) throw new Error('Invalid time correction');
+    return { enabled: a.enabled, crossoverHz: a.crossoverHz, leftUs: a.leftUs, rightUs: a.rightUs, subUs: a.subUs };
+}
 function validate(v) {
     if (!v || typeof v.enabled !== 'boolean' || typeof v.autoHeadroom !== 'boolean'
         || !finite(v.preampDb) || v.preampDb < -24 || v.preampDb > 0 || !Array.isArray(v.bands)
         || v.bands.length < 1 || v.bands.length > MAX_BANDS) throw new Error('Invalid DSP configuration');
-    return { enabled: v.enabled, preampDb: v.preampDb, autoHeadroom: v.autoHeadroom, bands: v.bands.map((b) => {
+    const out = { enabled: v.enabled, preampDb: v.preampDb, autoHeadroom: v.autoHeadroom, bands: v.bands.map((b) => {
         // Configurations written before 0.3.0 have no type: they are peaking filters.
         const type = b && b.type === undefined ? 'peak' : b && b.type;
         if (!b || TYPES.indexOf(type) < 0 || !finite(b.frequencyHz) || b.frequencyHz < 20 || b.frequencyHz > 20000
@@ -24,6 +45,9 @@ function validate(v) {
             || b.q > (type === 'peak' ? 10 : 2)) throw new Error('Invalid DSP band');
         return { frequencyHz: b.frequencyHz, gainDb: b.gainDb, q: b.q, type };
     }) };
+    // Absent in configurations written before 0.5.0.
+    if (v.align !== undefined) out.align = validateAlign(v.align);
+    return out;
 }
 // Seven-band configurations (service and app before 0.3.0) move onto the 15-band
 // grid: every old band keeps frequency, gain and Q and replaces the nearest free
@@ -42,6 +66,7 @@ function migrate(v) {
         used[best] = true; next.bands[best] = { frequencyHz: b.frequencyHz, gainDb: b.gainDb, q: b.q, type: 'peak' };
     });
     next.bands.sort((a, b) => a.frequencyHz - b.frequencyHz);
+    if (old.align) next.align = old.align;
     return validate(next);
 }
 function coefficients(rate, band) {
@@ -79,15 +104,45 @@ function response(v, rate, hz) {
 // saturation below still bounds transient peaks; it is counted, not hidden.
 function headroom(v) {
     if (!v.autoHeadroom) return v.preampDb;
+    const base = v.preampDb - (alignSplits(v.align) ? ALIGN_HEADROOM_DB : 0);
     let peak = 0;
     for (let i = 0; i <= 120; i++) peak = Math.max(peak, response(v, 48000, 20 * Math.pow(1000, i / 120)));
     v.bands.forEach((b) => { peak = Math.max(peak, response(v, 48000, b.frequencyHz)); });
-    return v.preampDb - Math.round(peak * 100) / 100;
+    return base - Math.round(peak * 100) / 100;
+}
+// Counterpart of make_align()/align_sample() in eq_dsp.c: whole-sample delays and
+// a Linkwitz-Riley crossover (two Butterworth sections each).
+class Align {
+    constructor(a, rate) {
+        const d = alignDelays(a), frames = (us) => Math.round(us * rate / 1e6);
+        this.split = alignSplits(a); this.lowFrames = d.low.map(frames); this.highFrames = d.high.map(frames);
+        const w = 2 * Math.PI * a.crossoverHz / rate, cw = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2, a0 = 1 + alpha;
+        const a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
+        this.lp = { b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1, a2 };
+        this.hp = { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, b2: (1 + cw) / 2 / a0, a1, a2 };
+        this.pos = [0, 0]; this.z = [new Float64Array(8), new Float64Array(8)];
+        this.low = [new Float32Array(1024), new Float32Array(1024)]; this.high = [new Float32Array(1024), new Float32Array(1024)];
+    }
+    section(c, z, i, x) {
+        const y = c.b0 * x + z[i];
+        z[i] = c.b1 * x - c.a1 * y + z[i + 1]; z[i + 1] = c.b2 * x - c.a2 * y;
+        if (Math.abs(z[i]) < 1e-30) z[i] = 0;
+        if (Math.abs(z[i + 1]) < 1e-30) z[i + 1] = 0;
+        return y;
+    }
+    sample(x, ch) {
+        const p = this.pos[ch], z = this.z[ch]; this.pos[ch] = (p + 1) & 1023;
+        if (!this.split) { this.low[ch][p] = x; return this.low[ch][(p - this.lowFrames[ch]) & 1023]; }
+        this.low[ch][p] = this.section(this.lp, z, 2, this.section(this.lp, z, 0, x));
+        this.high[ch][p] = this.section(this.hp, z, 6, this.section(this.hp, z, 4, x));
+        return this.low[ch][(p - this.lowFrames[ch]) & 1023] + this.high[ch][(p - this.highFrames[ch]) & 1023];
+    }
 }
 class Bank {
     constructor(config, rate, channels) {
         this.config = config; this.enabled = config.enabled; this.gain = Math.pow(10, headroom(config) / 20);
         this.coefficients = config.bands.map((b) => coefficients(rate, b)); this.count = this.coefficients.length;
+        this.align = config.align && config.align.enabled ? new Align(config.align, rate) : null;
         this.z1 = new Float64Array(channels * this.count); this.z2 = new Float64Array(channels * this.count);
     }
     sample(x, channel) {
@@ -103,7 +158,7 @@ class Bank {
             if (Math.abs(this.z2[k]) < 1e-30) this.z2[k] = 0;
             x = y;
         }
-        return x;
+        return this.align ? this.align.sample(x, channel) : x;
     }
 }
 class Processor {
@@ -158,4 +213,4 @@ class Processor {
     stats() { return { sampleRate: this.rate, channels: this.channels, format: 's16le', frames: this.frames, filteredFrames: this.filteredFrames, clippedSamples: this.clipped,
         peakIn: this.peakIn, peakOut: this.peakOut, enabled: this.current.enabled, effectivePreampDb: headroom(this.current.config) }; }
 }
-module.exports = { FREQUENCIES, LEGACY_FREQUENCIES, TYPES, MAX_BANDS, clone, defaults, validate, migrate, coefficients, peaking, magnitude, response, headroom, Processor };
+module.exports = { ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, FREQUENCIES, LEGACY_FREQUENCIES, TYPES, MAX_BANDS, clone, defaults, validate, migrate, coefficients, peaking, magnitude, response, headroom, Processor };

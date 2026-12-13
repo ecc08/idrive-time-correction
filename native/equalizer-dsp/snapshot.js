@@ -16,6 +16,12 @@
 //             2 high shelf), u32 reserved 0 }; slots >= count are all zero
 // 552  u32 CRC-32 (IEEE) over bytes 0..551
 //
+// Layout v3 (service 0.5.0, only while time correction is on), 600 bytes: v2 up to
+// 552 (u32 layout 3, u32 size 600), then
+// 552  f64 crossoverHz, f64 low L, low R, high L, high R (microseconds)
+// 592  u32 reserved (0)
+// 596  u32 CRC-32 over bytes 0..595
+//
 // Layout v1 (service <= 0.2.3, still decoded), 204 bytes: same header up to 24,
 //  32  7 x { f64 frequencyHz, f64 gainDb, f64 q } (peaking), 200 u32 CRC-32.
 const fs = require('fs');
@@ -26,6 +32,8 @@ const MAGIC = 'MGEQSNP1';
 const LAYOUT = 2;
 const SIZE = 556;
 const CRC_OFFSET = 552;
+const V3_SIZE = 600;
+const V3_CRC_OFFSET = 596;
 const V1_SIZE = 204;
 const V1_CRC_OFFSET = 200;
 const FILE_NAME = 'carplay.snapshot';
@@ -55,8 +63,8 @@ function header(b, layout, size, v, revision) {
     b.writeDoubleLE(v.preampDb, 24);
 }
 function encode(config, revision) {
-    const v = Core.validate(config), b = Buffer.alloc(SIZE);
-    header(b, LAYOUT, SIZE, v, revision);
+    const v = Core.validate(config), v3 = !!(v.align && v.align.enabled), size = v3 ? V3_SIZE : SIZE, b = Buffer.alloc(size);
+    header(b, v3 ? 3 : LAYOUT, size, v, revision);
     b.writeUInt32LE(v.bands.length, 32);
     v.bands.forEach((band, i) => {
         const o = 40 + i * 32;
@@ -65,7 +73,12 @@ function encode(config, revision) {
         b.writeDoubleLE(band.q, o + 16);
         b.writeUInt32LE(Core.TYPES.indexOf(band.type), o + 24);
     });
-    b.writeUInt32LE(crc32(b, 0, CRC_OFFSET), CRC_OFFSET);
+    if (v3) {
+        const d = Core.alignDelays(v.align);
+        [v.align.crossoverHz].concat(d.low, d.high).forEach((x, i) => b.writeDoubleLE(x, 552 + i * 8));
+    }
+    const at = v3 ? V3_CRC_OFFSET : CRC_OFFSET;
+    b.writeUInt32LE(crc32(b, 0, at), at);
     return b;
 }
 // Only for compatibility tests: the format the 0.2.x service wrote.
@@ -82,9 +95,10 @@ function encodeV1(config, revision) {
 }
 
 function decode(b) {
-    if (!Buffer.isBuffer(b) || (b.length !== SIZE && b.length !== V1_SIZE)) throw new Error('Invalid snapshot size');
-    const v1 = b.length === V1_SIZE, crcAt = v1 ? V1_CRC_OFFSET : CRC_OFFSET;
-    if (b.toString('latin1', 0, 8) !== MAGIC || b.readUInt32LE(8) !== (v1 ? 1 : LAYOUT) || b.readUInt32LE(12) !== b.length) throw new Error('Unsupported snapshot layout');
+    if (!Buffer.isBuffer(b) || (b.length !== SIZE && b.length !== V1_SIZE && b.length !== V3_SIZE)) throw new Error('Invalid snapshot size');
+    const v1 = b.length === V1_SIZE, v3 = b.length === V3_SIZE, layout = v1 ? 1 : v3 ? 3 : LAYOUT;
+    const crcAt = v1 ? V1_CRC_OFFSET : v3 ? V3_CRC_OFFSET : CRC_OFFSET;
+    if (b.toString('latin1', 0, 8) !== MAGIC || b.readUInt32LE(8) !== layout || b.readUInt32LE(12) !== b.length) throw new Error('Unsupported snapshot layout');
     if (b.readUInt32LE(crcAt) !== crc32(b, 0, crcAt)) throw new Error('Snapshot checksum mismatch');
     const flags = b.readUInt32LE(20);
     if (flags & ~3) throw new Error('Unknown snapshot flags');
@@ -108,8 +122,16 @@ function decode(b) {
             bands.push({ frequencyHz: b.readDoubleLE(o), gainDb: b.readDoubleLE(o + 8), q: b.readDoubleLE(o + 16), type });
         }
     }
-    return { revision: b.readUInt32LE(16), layout: v1 ? 1 : LAYOUT,
-        config: Core.validate({ enabled: !!(flags & 1), autoHeadroom: !!(flags & 2), preampDb: b.readDoubleLE(24), bands }) };
+    const config = { enabled: !!(flags & 1), autoHeadroom: !!(flags & 2), preampDb: b.readDoubleLE(24), bands };
+    if (v3) {
+        if (b.readUInt32LE(592)) throw new Error('Invalid time correction block');
+        const [hz, lowL, lowR, highL, highR] = [0, 1, 2, 3, 4].map((i) => b.readDoubleLE(552 + i * 8));
+        if (lowL !== lowR) throw new Error('Invalid time correction block');
+        // The shared part of the high delays is the subwoofer shift; the sides keep the rest.
+        const shared = lowL > 0 ? 0 : Math.max(Math.min(highL, highR), Math.max(highL, highR) - Core.ALIGN_MAX_US);
+        config.align = { enabled: true, crossoverHz: hz, leftUs: Math.max(0, highL - shared), rightUs: Math.max(0, highR - shared), subUs: lowL > 0 ? -lowL : shared };
+    }
+    return { revision: b.readUInt32LE(16), layout, config: Core.validate(config) };
 }
 
 // Atomic replace: readers see either the previous or the complete new file.
@@ -127,4 +149,4 @@ function write(dir, config, revision, mode) {
     return file;
 }
 
-module.exports = { MAGIC, LAYOUT, SIZE, V1_SIZE, FILE_NAME, crc32, encode, encodeV1, decode, write };
+module.exports = { MAGIC, LAYOUT, SIZE, V1_SIZE, V3_SIZE, FILE_NAME, crc32, encode, encodeV1, decode, write };

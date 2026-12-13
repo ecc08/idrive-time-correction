@@ -12,8 +12,9 @@
 
 #define MGU_EQ_SNAPSHOT_V1_SIZE 204
 #define MGU_EQ_SNAPSHOT_V2_SIZE 556
-#define MGU_EQ_SNAPSHOT_SIZE MGU_EQ_SNAPSHOT_V2_SIZE      /* size written by encode */
-#define MGU_EQ_SNAPSHOT_MAX_SIZE MGU_EQ_SNAPSHOT_V2_SIZE
+#define MGU_EQ_SNAPSHOT_V3_SIZE 600   /* v2 plus time correction, written only when that is on */
+#define MGU_EQ_SNAPSHOT_SIZE MGU_EQ_SNAPSHOT_V2_SIZE      /* size written by encode without it */
+#define MGU_EQ_SNAPSHOT_MAX_SIZE MGU_EQ_SNAPSHOT_V3_SIZE
 #define MGU_EQ_SNAPSHOT_LAYOUT 2
 
 enum {
@@ -34,11 +35,11 @@ typedef struct {
 
 uint32_t mgu_eq_crc32(const unsigned char *data, size_t len);
 int mgu_eq_snapshot_parse(const unsigned char *data, size_t len, MguEqSnapshot *out);
-/* Test/tooling helper: serialises layout v2 exactly like snapshot.js
- * (buffer must hold MGU_EQ_SNAPSHOT_SIZE bytes). */
+/* Test/tooling helper: serialises layout v2 or v3 exactly like snapshot.js
+ * (buffer must hold MGU_EQ_SNAPSHOT_MAX_SIZE bytes; length is at offset 12). */
 int mgu_eq_snapshot_encode(const MguEqConfig *config, uint32_t revision, unsigned char *out);
 /* Non-realtime: opens without following symlinks, requires a regular file of
- * exactly the v1 or v2 size. */
+ * exactly the v1, v2 or v3 size. */
 int mgu_eq_snapshot_read(const char *path, MguEqSnapshot *out);
 
 #endif

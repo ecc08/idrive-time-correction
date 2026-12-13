@@ -1,15 +1,15 @@
 {
   "id": "equalizer",
-  "title": "Equalizer",
-  "description": "Parametric 15-band equalizer with peaking and shelving filters, CarPlay live EQ, BMW sound controls and saved presets.",
-  "version": "0.5.0",
+  "title": "Time Correction",
+  "description": "Time correction (left/right delay and subwoofer alignment) and a 15-band equalizer for CarPlay music.",
+  "version": "0.6.0",
   "vendor": "custom",
   "loggingId": "OA9E",
   "iconGlyph": "EQ",
   "signals": {
     "org.genivi.am.commandinterface.CommandControl": {
       "_instances": "1",
-      "_optional": "Audio-Manager nicht verfügbar; nur unterstützte Klangquellen nutzbar",
+      "_optional": "Audio manager not available; only supported sound sources work",
       "_methods": [
         "getListMainSinks",
         "getListMainSinkSoundProperties",
@@ -31,7 +31,7 @@
         "1",
         "2"
       ],
-      "_optional": "Fahrzeugspezifische EQ-Daten nicht verfügbar; Audio-Manager bleibt nutzbar",
+      "_optional": "Car-specific EQ data not available; the audio manager still works",
       "_methods": [
         "getAllEQData",
         "getEQData",
@@ -42,7 +42,7 @@
       ]
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
-      "_optional": "Stillstand kann nicht bestätigt werden",
+      "_optional": "Standstill cannot be confirmed",
       "statusCarSpeed2": "rs"
     }
   },
@@ -50,11 +50,11 @@
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "Equalizer",
+      "title": "Time Correction",
       "buttons": [
         [
           "BTN_NEXT",
-          "Regler wählen"
+          "Choose control"
         ],
         [
           "BTN_PARAM",
@@ -70,31 +70,31 @@
         ],
         [
           "BTN_APPLY",
-          "Übernehmen"
+          "Apply"
         ],
         [
           "BTN_PAGE",
-          "Ansicht wechseln"
+          "Next tab"
         ],
         [
           "BTN_REFRESH",
-          "Werte lesen"
+          "Read values"
         ],
         [
           "BTN_DSP_ON",
-          "DSP EIN"
+          "DSP ON"
         ],
         [
           "BTN_BYPASS",
-          "Bypass EIN"
+          "Bypass"
         ],
         [
           "BTN_SETTINGS",
-          "Einstellungen"
+          "Settings"
         ],
         [
           "BTN_PROFILE_EDIT",
-          "Profil bearbeiten"
+          "Edit preset"
         ]
       ]
     }
@@ -102,7 +102,7 @@
   "settings": [
     {
       "key": "theme",
-      "label": "Farbschema",
+      "label": "Color scheme",
       "type": "choice",
       "default": "m_tricolour",
       "options": [
@@ -122,13 +122,13 @@
     },
     {
       "key": "layout",
-      "label": "Bildschirm",
+      "label": "Screen",
       "type": "choice",
       "default": "full",
       "options": [
         [
           "full",
-          "Vollbild"
+          "Full screen"
         ],
         [
           "standard",
@@ -138,13 +138,13 @@
     },
     {
       "key": "renderer",
-      "label": "Darstellung",
+      "label": "Rendering",
       "type": "choice",
       "default": "auto",
       "options": [
         [
           "auto",
-          "Automatisch"
+          "Automatic"
         ],
         [
           "software",

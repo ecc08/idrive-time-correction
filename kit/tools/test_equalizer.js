@@ -41,14 +41,14 @@ function provider() {
 async function main() {
     await test('learning requires one stable key across center/minimum/maximum/center', () => {
         const b = binding(); assert(C.validBinding(b)); assert.equal(b.key, 30); assert.equal(b.low, -12); assert.equal(b.high, 12);
-        assert.throws(() => C.learn('bass', [[point(0)], [point(-12)], [point(12)], [point(1)]], {}), /Kein passender/);
-        assert.throws(() => C.learn('bass', [[point(0)], [], [point(12)], [point(0)]], {}), /Werteliste/);
+        assert.throws(() => C.learn('bass', [[point(0)], [point(-12)], [point(12)], [point(1)]], {}), /No matching/);
+        assert.throws(() => C.learn('bass', [[point(0)], [], [point(12)], [point(0)]], {}), /list of audio values/);
     });
     await test('ambiguous, duplicate and missing keys never become writable', () => {
         const shots = [0, -12, 12, 0].map((v) => [point(v), point(v, 31)]);
-        assert.throws(() => C.learn('bass', shots, {}), /Mehrere/);
-        assert.throws(() => C.learn('treble', [0, -12, 12, 0].map((v) => [point(v)]), { bass: binding() }), /bereits/);
-        assert.throws(() => C.index([point(0), point(1)]), /doppelte/);
+        assert.throws(() => C.learn('bass', shots, {}), /Several/);
+        assert.throws(() => C.learn('treble', [0, -12, 12, 0].map((v) => [point(v)]), { bass: binding() }), /already/);
+        assert.throws(() => C.index([point(0), point(1)]), /duplicate/);
     });
     await test('inverted/asymmetric OEM ranges round-trip and remain within measured limits', () => {
         const b = binding('balance', 30, 120, 50, -20);
@@ -88,20 +88,20 @@ async function main() {
     });
     await test('external changes and out-of-range values are rejected before writes', async () => {
         const p = provider(), a = new Audio(p.sig, log); await a.connect();
-        await assert.rejects(a.apply({ bass: binding() }, { bass: 13 }, { bass: 0 }), /Ungültige/);
+        await assert.rejects(a.apply({ bass: binding() }, { bass: 13 }, { bass: 0 }), /Invalid/);
         p.state.system[30] = 1;
-        await assert.rejects(a.apply({ bass: binding() }, { bass: 4 }, { bass: 0 }), /außerhalb/);
+        await assert.rejects(a.apply({ bass: binding() }, { bass: 4 }, { bass: 0 }), /outside/);
         assert.equal(p.state.writes.length, 0);
     });
     await test('provider rejection rolls back earlier changes and reports failure', async () => {
         const p = provider(), a = new Audio(p.sig, log); await a.connect(); p.state.failOn = 31;
-        await assert.rejects(a.apply({ bass: binding(), treble: binding('treble', 31) }, { bass: 4, treble: 3 }, { bass: 0, treble: 0 }), /wiederhergestellt/);
+        await assert.rejects(a.apply({ bass: binding(), treble: binding('treble', 31) }, { bass: 4, treble: 3 }, { bass: 0, treble: 0 }), /restored/);
         assert.equal(p.state.system[30], 0); assert.equal(p.state.system[31], 0);
     });
     await test('silent clamping and timeout-after-write trigger read-back-aware rollback', async () => {
         for (const option of ['clampOn', 'timeoutAfterWrite']) {
             const p = provider(), a = new Audio(p.sig, log); await a.connect(); p.state[option] = 30;
-            await assert.rejects(a.apply({ bass: binding() }, { bass: 4 }, { bass: 0 }), /wiederhergestellt/);
+            await assert.rejects(a.apply({ bass: binding() }, { bass: 4 }, { bass: 0 }), /restored/);
             assert.equal(p.state.system[30], 0);
         }
     });
@@ -119,7 +119,7 @@ async function main() {
             ? { amError: 7 } : call(px, method, args);
         const a = new Audio(p.sig, log); await a.connect(); p.state.failOn = 31;
         await assert.rejects(a.apply({ bass: binding(), treble: binding('treble', 31) }, { bass: 4, treble: 3 }, { bass: 0, treble: 0 }),
-            (e) => /Wiederherstellung unbestätigt/.test(e.message) && e.rollbackFailed.indexOf('bass') >= 0);
+            (e) => /Restore not confirmed/.test(e.message) && e.rollbackFailed.indexOf('bass') >= 0);
         assert.equal(p.state.system[30], 4);
     });
     await test('missing native audio services produce offline state without crash or writes', async () => {
@@ -159,15 +159,15 @@ async function main() {
     });
     await test('detection refuses empty, simultaneous, too many or tiny changes', () => {
         const rec = C.recorder([point(0, 30), point(0, 31)]);
-        assert.throws(() => C.detect(C.observe(rec, [point(0, 30), point(0, 31)])), /Keine Änderung/);
+        assert.throws(() => C.detect(C.observe(rec, [point(0, 30), point(0, 31)])), /No change/);
         C.observe(rec, [point(1, 30), point(0, 31)]);           // 1 step is not a range
-        assert.throws(() => C.detect(rec), /Keine Änderung/);
+        assert.throws(() => C.detect(rec), /No change/);
         const both = C.recorder([point(0, 30), point(0, 31)]);
         C.observe(both, [point(-5, 30), point(3, 31)]); C.observe(both, [point(5, 30), point(-3, 31)]); C.observe(both, [point(5, 30), point(0, 31)]);
-        assert.throws(() => C.detect(both), /gleichzeitig/);
+        assert.throws(() => C.detect(both), /same time/);
         const many = C.recorder([0, 1, 2, 3, 4].map((k) => point(0, 40 + k)));
         [0, 1, 2, 3, 4].forEach((k) => { C.observe(many, [0, 1, 2, 3, 4].map((j) => point(j <= k ? 5 : 0, 40 + j))); C.observe(many, [0, 1, 2, 3, 4].map((j) => point(j < k ? 5 : j === k ? -5 : 0, 40 + j))); });
-        assert.throws(() => C.detect(many), /unabhängig/);
+        assert.throws(() => C.detect(many), /independently/);
         const fresh = C.recorder([point(0, 30)]);
         C.observe(fresh, [point(0, 30), point(9, 77)]);         // values that appear later are ignored
         assert.strictEqual(fresh.observed, 1);

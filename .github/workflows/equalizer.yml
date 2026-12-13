@@ -33,6 +33,7 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/equalizer_dsp.test.js
+      - run: node tests/equalizer_align.test.js
       - run: node tests/equalizer_snapshot.test.js
       - run: node tests/equalizer_carplay.test.js
       - run: node tests/equalizer_mix.test.js

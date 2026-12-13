@@ -6,7 +6,7 @@ async function list(call, am, method, keys) {
     const reply = await call(am, method);
     const key = ok(reply) && keys.find((k) => Array.isArray(reply[k]));
     if (!key || reply[key].length > 128 || reply[key].some((entry) => !entry || typeof entry !== 'object'))
-        throw new Error('AudioManager: ' + method + ' nicht verfügbar.');
+        throw new Error('AudioManager: ' + method + ' not available.');
     return reply[key];
 }
 function connections(call, am) { return list(call, am, 'getListMainConnections', ['listConnections', 'listMainConnections']); }
