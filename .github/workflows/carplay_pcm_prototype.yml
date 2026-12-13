@@ -37,6 +37,8 @@ jobs:
             -Lbuild -lfakealsa_live -lmgu_cp_live -lm -pthread -Wl,-rpath,'$ORIGIN'
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_cp_mix test_carplay_mix.c \
             -Lbuild -lfakealsa_live -lmgu_cp_live -lm -pthread -Wl,-rpath,'$ORIGIN'
+          cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_cp_align test_carplay_align.c eq_snapshot.c eq_dsp.c \
+            -Lbuild -lfakealsa_live -lmgu_cp_live -lm -pthread -Wl,-rpath,'$ORIGIN'
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_mix_ring test_mix_ring.c mix_ring.c
           cc -std=c11 -O2 -Wall -Wextra -Werror -o build/test_eq_dsp test_eq_dsp.c eq_dsp.c -lm
           cc -std=c11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -o build/test_align test_align.c eq_dsp.c eq_snapshot.c -lm
@@ -83,6 +85,7 @@ jobs:
           LD_PRELOAD=../../native/equalizer-dsp/libmgu_cp_live.so ./build/test_cp_live
           LD_PRELOAD=../../native/equalizer-dsp/libmgu_cp_live.so ./build/test_cp_bridge "$RUNNER_TEMP"
           LD_PRELOAD=../../native/equalizer-dsp/libmgu_cp_live.so ./build/test_cp_mix "$RUNNER_TEMP"
+          LD_PRELOAD=../../native/equalizer-dsp/libmgu_cp_live.so ./build/test_cp_align "$RUNNER_TEMP"
       - name: Vehicle isolation
         run: |
           # The app never touches CarPlay itself; only the root DSP service (carplay.js) does.

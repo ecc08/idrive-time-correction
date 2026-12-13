@@ -8,6 +8,7 @@ typedef struct _snd_pcm_hw_params { int format; unsigned channels, rate; int acc
 static double g_rms;
 static unsigned long g_frames;
 static int g_short;
+static int16_t g_last[4096*2];
 int snd_pcm_open(snd_pcm_t **out,const char *name,int stream,int mode) {
     (void)mode;
     if (!out||!name) return -1;
@@ -41,6 +42,7 @@ static long capture(snd_pcm_t *pcm,const void *buf,unsigned long frames) {
     if (!pcm||!buf) return -1;
     unsigned long used=g_short ? frames/2 : frames;
     g_frames=used;double sum=0;
+    if (pcm->format==2&&used<=4096) memcpy(g_last,buf,used*4);
     const unsigned bytes = pcm->format == 6 ? 4 : pcm->format == 32 ? 3 : 2;
     const int32_t scale = bytes == 2 ? 32768 : 8388608;
     const uint8_t *in = buf;
@@ -60,3 +62,4 @@ int snd_pcm_close(snd_pcm_t *pcm) {free(pcm);return 0;}
 void fake_alsa_partial(int flag) {g_short=flag;}
 double fake_alsa_rms(void) {return g_rms;}
 unsigned long fake_alsa_frames(void) {return g_frames;}
+const int16_t *fake_alsa_last_s16(void) {return g_last;}
