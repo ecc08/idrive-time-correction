@@ -18,7 +18,7 @@ simulated CarPlay audio. Real CarPlay, the head unit's load and the sound in the
 
 ## First start (parked)
 
-1. Kicker gain down, volume low.
+1. Turn the volume down.
 2. Open Time Correction, go to **CarPlay**, and tap **Connect to CarPlay** twice. CarPlay restarts and is gone for about 10 seconds.
 3. Play music. The tab should show *Connected* and *Corrected*. If CarPlay crashes, the app is meant to disconnect itself.
 4. Check a call, Siri and a navigation prompt before driving.
@@ -38,48 +38,48 @@ To undo everything: **Disconnect from CarPlay**, then uninstall the app and the 
 
 ## Controls
 
-![The Time tab](docs/time-tab.png)
+![The Time tab in Distances mode](docs/time-tab-distances.png)
 
-Tap a slider to jump, use - and + to fine-tune. **Step** changes how far one press moves. **Reset delays** can be undone with the next press.
-The car shows how long each part waits in total.
+**Distances** sets everything from a tape measure. Enter all three and time correction switches on:
+
+- Left speaker and right speaker: from your head to the front door speakers.
+- Subwoofers: from your head to the **cones**, not the back of the box. For two subs, the point between them.
+
+Whatever is nearer waits for whatever is farthest, so everything reaches you together.
+
+**Fine-tune** shows the delays themselves, for adjusting by ear:
+
+![The Time tab in Fine-tune mode](docs/time-tab.png)
 
 | Control | Range | What it does |
 |---|---|---|
 | Left / Right speakers | 0 to 5 ms | Delays that side above the crossover |
-| Subwoofer + | 0 to 5 ms | Delays the speakers so the trunk subs catch up |
-| Subwoofer - | 0 to 5 ms | Delays the bass instead |
-| Crossover | 40 to 250 Hz | Where bass and speakers are split |
+| Subwoofer + | 0 to 5 ms | Both sides wait for the trunk subs |
+| Subwoofer - | 0 to 5 ms | The bass waits instead |
+| Crossover | 40 to 250 Hz | Which notes are delayed: only those above it |
+
+Set the crossover to about the same number as your amp's low-pass. It does not filter the subs again.
+Changing a distance after fine-tuning asks before it replaces your adjustments, and **Undo** brings them back.
 
 1 ms is about 13.5 inches. The smallest step is one audio sample, about 0.02 ms or 0.3 inch.
 With any delay set, the music plays 2 dB quieter to leave room for peaks.
 
 The split is by frequency, not by speaker. BMW's underseat woofers also play bass, so they move together with the trunk subs.
 
-## Starting values from a tape measure
-
-Measure in a straight line from where your head sits to: the left front speaker, the right front speaker, and the **cones** of
-the subwoofers (not the back of the box; for two subs, the point between them). For a driver on the left:
-
-- Left speakers: right distance minus left distance. Right speakers: 0.
-- Subwoofer: sub distance minus right distance.
-
-Subs that face the rear sit behind their own box, so their sound travels further than the tape says. Expect to end up higher.
-
 ## BMW's own sound settings
 
 This app has no equalizer. Use the Harman Kardon one in iDrive, which works for every source.
 Turn surround off while tuning, because it changes the timing between speakers.
 
-## Tuning (parked, car in its normal listening state)
+## Tuning by ear (parked, optional)
 
-1. Turn the Kicker's gain and the volume down. Set the Kicker's bass boost to zero and iDrive's equalizer flat.
-2. Set the Time tab's crossover close to the Kicker's low-pass setting. 80 Hz is a good start.
-3. **Left/right:** play a track with a centred voice. Add delay to the side nearest you until the voice sits in the middle of the dash. On a left-hand-drive car that is the left side, often around 0.5 to 1.5 ms.
-4. **Subwoofer:** play a steady tone at the crossover frequency. From the driver's seat, step the Subwoofer control and keep the loudest setting. Then flip the Kicker's phase or polarity and repeat. Keep the better of the two.
-5. Check with real music: kick drums should sound like one hit from the front.
-6. Compare with **Time correction ON/OFF**, then bring the Kicker's gain back up slowly.
+Enter the distances first, then switch to **Fine-tune**.
 
-A phone app that shows sound level makes step 4 easier.
+1. **Voices:** play a song with one singer. Left of center: add left delay. Right of center: take some away. (For a driver on the left.)
+2. **Bass:** move Subwoofer in 0.5 ms steps and keep the spot that hits hardest. Subs facing the rear sit behind their own box, so expect more than the tape says.
+3. **Phase:** flip the phase or polarity on the amp, keep the louder one, and check step 2 again.
+
+If you hear no difference, keep the measured values.
 
 ## Limits
 

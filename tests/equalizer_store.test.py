@@ -9,7 +9,7 @@ for name in ('equalizer', 'mgu-equalizer-dsp'):
     assert name in entries, name
 app = json.loads((ROOT / 'apps/equalizer/app.json').read_text())
 tool = json.loads((ROOT / 'native/equalizer-dsp/component.json').read_text())
-assert app['version'] == entries['equalizer']['version'] == '0.9.1'
+assert app['version'] == entries['equalizer']['version'] == '0.10.0'
 assert tool['version'] == entries['mgu-equalizer-dsp']['version'] == '0.6.1'
 assert entries['equalizer']['requires']['mgu-equalizer-dsp'] == tool['version']
 for f in tool['files']:
@@ -40,7 +40,7 @@ assert (ROOT / 'kit/runtime/dsp-client.js').is_file()
 for gone in ('test_music.js', 'music_export.js', 'bmw_music.js'):
     assert not (ROOT / 'apps/equalizer' / gone).exists(), gone
 assert not {'BTN_MUSIC', 'BTN_MUSIC_EXPORT', 'BTN_BMW_ORIGINAL', 'BTN_BMW_DSP', 'BTN_BMW_STOP'} & {b[0] for b in app['screens'][0]['buttons']}
-assert {b[0] for b in app['screens'][0]['buttons']} == {'BTN_NEXT', 'BTN_DEC', 'BTN_INC', 'BTN_STEP', 'BTN_APPLY', 'BTN_PAGE', 'BTN_REFRESH'}
+assert {b[0] for b in app['screens'][0]['buttons']} == {'BTN_NEXT', 'BTN_DEC', 'BTN_INC', 'BTN_STEP', 'BTN_MODE', 'BTN_APPLY', 'BTN_PAGE', 'BTN_REFRESH'}
 sys.path.insert(0, str(ROOT / 'kit/tools'))
 from build import build_ui, manifest_for
 

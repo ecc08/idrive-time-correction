@@ -7,7 +7,7 @@
       "title": "Time Correction",
       "description": "Lines up your speakers and subwoofer for the driver's seat. Delay the left or right side, match the subs to the front, and set the crossover while the music plays. Shows every delay in inches. Works with CarPlay music only, not radio, Bluetooth or USB. Experimental: set it up while parked. Based on Equalizer DSP by NamelsMissing (GPL-3.0).",
       "author": "ecc08, based on NamelsMissing",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "path": "apps/equalizer",
       "icon": "icon.png",
       "mguHmi": [

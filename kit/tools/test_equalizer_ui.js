@@ -44,6 +44,25 @@ async function main() {
     try {
         hu.start(); await wait(100); await hu.loopFn();
         flat(); assert.equal(dsp.config.enabled, false, 'an old equalizer setting stops playing when the app opens');
+        await shot('distance-empty');
+        // ---- Distances: 35 / 55 / 75 in means left waits 40 in, right 20 in in total ----
+        const inches = (us, n) => assert(Math.abs(us * 0.0135 - n) < 0.2, us * 0.0135 + ' in ~ ' + n);
+        const px = (n) => 812 + (n - 10) / 130 * 448, slide = async (row, n) => { hu.display.onTap(px(n), 106 + row * 82 + 38); await wait(30); await hu.loopFn(); };
+        await slide(0, 35); await slide(1, 55); assert(!align() || !align().enabled, 'nothing is applied before all three are set'); await shot('distance-partly');
+        await slide(2, 75); assert.equal(align().enabled, true); inches(align().leftUs, 20); inches(align().rightUs, 0); inches(align().subUs, 20);
+        const total = Core.alignDelays(align()); inches(total.high[0], 40); inches(total.high[1], 20); inches(total.low[0], 0); flat();
+        await tap('time-plus-2'); inches(align().subUs, 21); await tap('time-minus-2'); await shot('distance-set');
+        await tap('time-1'); await press('BTN_DEC'); inches(align().leftUs, 19); inches(align().subUs, 21); await press('BTN_INC');
+        // Subwoofers nearer than the speakers: the bass waits. Driver on the right: the right side waits.
+        await slide(2, 45); inches(align().subUs, -10); await slide(0, 60); inches(align().leftUs, 0); inches(align().rightUs, 5);
+        await slide(0, 35); await slide(2, 75);
+        // Fine-tune by hand, then a distance asks before it replaces that, and can be undone.
+        await tap('mode-manual'); await tap('time-plus-2'); const hand = JSON.stringify(align());
+        await tap('mode-distance'); await tap('time-plus-0'); assert.equal(JSON.stringify(align()), hand, 'asks first'); assert(/replaces/.test(hu.lastStatus));
+        await tap('time-plus-0'); assert.notEqual(JSON.stringify(align()), hand); await tap('time-zero'); assert.equal(JSON.stringify(align()), hand, 'undo');
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'distances.json'))).values, [35, 55, 75]);
+        await tap('mode-manual'); await tap('time-zero'); await tap('time-toggle'); await tap('time-0');
+        { const c = JSON.parse(JSON.stringify(dsp.config)); c.align.leftUs = 0; dsp.set(c, dsp.revision); await press('BTN_REFRESH'); }
         await shot('time-off');
         await tap('time-toggle'); assert.equal(align().enabled, true); assert.equal(dsp.config.enabled, true); flat();
         await press('BTN_INC'); near(align().leftUs, 104.17);

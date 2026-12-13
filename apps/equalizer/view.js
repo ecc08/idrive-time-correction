@@ -1,6 +1,7 @@
 'use strict';
 const G = require('./kit/gauges');
 const DSP = require('./kit/dsp-client');
+const Dist = require('./distances');
 
 const WHITE = '#eef3fc', DIM = '#909eaf', AMBER = '#ffbd69';
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -35,11 +36,13 @@ function draw(r, t, s, a) {
         const state = !s.dspOnline ? ['The audio service is not answering', 2] : tripped ? ['Safety check disconnected the app on ' + cp.autoOffAt.slice(0, 10) + ': ' + cp.reason.replace('Switched off automatically: ', ''), 1]
             : !filter ? ['Not playing yet: the app is not connected to CarPlay', 1]
             : !on ? ['Time correction is off: you hear the original timing', 0] : ['Time correction is playing in CarPlay music', 0];
+        const byDist = s.dist.mode !== 'manual', missing = s.dist.set.filter((x) => !x).length;
+        if (byDist && missing && !state[1]) state[0] = missing === 3 ? 'Enter your three distances and the delays are set for you' : missing + ' more to measure';
         const warn = state[1] > 0;
         r.roundRect(44, 50, 1514, 44, 12, warn ? '#3a2a12' : running ? '#10283c' : '#0e1724');
         r.strokeRoundRect(44, 50, 1514, 44, 12, 1, warn ? AMBER : running ? BLUE : '#202d3f');
         r.circle(70, 72, 7, warn ? AMBER : running ? BLUE : DIM);
-        text(fit(r, state[0], warn ? 1190 : 1430, 22), 92, 80, 22, warn ? AMBER : WHITE);
+        text(fit(r, state[0], warn ? 1190 : 980, 22), 92, 80, 22, warn ? AMBER : WHITE);
         if (warn) {
             text('Open ' + s.tabs[state[1]], 1534, 80, 22, WHITE, { align: 'right' });
             target('time-status', 44, 50, 1514, 44, () => a.open(state[1]));
@@ -69,31 +72,38 @@ function draw(r, t, s, a) {
         target('car-sub', 180, 340, 248, 80, () => a.timeSelect(2), false);
         // ---- One row per setting: name, minus, slider, plus, value ----
         const max = DSP.ALIGN_MAX_US;
-        [['Left speakers', a0.leftUs, 0, max, inch(a0.leftUs)], ['Right speakers', a0.rightUs, 0, max, inch(a0.rightUs)],
-         ['Subwoofer', a0.subUs, -max, max, a0.subUs > 0 ? 'speakers wait ' + inch(a0.subUs) : a0.subUs < 0 ? 'bass waits ' + inch(a0.subUs) : 'no shift'],
-         ['Crossover', a0.crossoverHz, 40, 250, 'bass / speaker split']].forEach((v, i) => {
-            const y = 106 + i * 82, sel = i === s.timeSelected, left = 812, right = 1260, at = (n) => left + (n - v[2]) / (v[3] - v[2]) * (right - left);
+        const far = (i) => s.dist.set[i] ? 'from your head' : 'not measured yet';
+        const cross = ['Crossover', a0.crossoverHz, 40, 250, 'same as amp low-pass'];
+        (byDist ? [['Left speaker', s.dist.values[0], Dist.MIN, Dist.MAX, far(0)], ['Right speaker', s.dist.values[1], Dist.MIN, Dist.MAX, far(1)],
+            ['Subwoofers', s.dist.values[2], Dist.MIN, Dist.MAX, far(2)], cross]
+            : [['Left speakers', a0.leftUs, 0, max, inch(a0.leftUs)], ['Right speakers', a0.rightUs, 0, max, inch(a0.rightUs)],
+                ['Subwoofer', a0.subUs, -max, max, a0.subUs > 0 ? 'speakers wait ' + inch(a0.subUs) : a0.subUs < 0 ? 'bass waits ' + inch(a0.subUs) : 'no shift'], cross]
+        ).forEach((v, i) => {
+            const y = 106 + i * 82, sel = i === s.timeSelected, inches = byDist && i < 3, todo = inches && !s.dist.set[i], live = inches ? !todo : on, left = 812, right = 1260, at = (n) => left + (n - v[2]) / (v[3] - v[2]) * (right - left);
             panel(460, y, 1098, 76);
             if (sel) r.strokeRoundRect(460, y, 1098, 76, 18, 2, BLUE);
-            text(v[0], 484, y + 34, 25, sel ? BLUE : WHITE); text(v[4], 484, y + 61, 18, DIM);
+            text(v[0], 484, y + 34, 25, sel ? BLUE : WHITE); text(v[4], 484, y + 61, 18, todo ? AMBER : DIM);
             target('time-' + i, 460, y, 220, 76, () => a.timeSelect(i));
             button('time-minus-' + i, 700, y + 12, 76, '', () => a.timeStep(-1, i));
             button('time-plus-' + i, 1296, y + 12, 76, '', () => a.timeStep(1, i));
             r.line(726, y + 38, 750, y + 38, 4, WHITE); r.line(1322, y + 38, 1346, y + 38, 4, WHITE); r.line(1334, y + 26, 1334, y + 50, 4, WHITE);
-            const zero = at(i === 2 ? 0 : v[2]), knob = at(v[1]);
+            const zero = at(i === 2 && !inches ? 0 : v[2]), knob = at(v[1]);
             r.line(left, y + 38, right, y + 38, 6, '#29364a');
-            if (i === 2) r.line(zero, y + 24, zero, y + 52, 2, '#4b5d73');
-            if (Math.abs(knob - zero) > 1) r.line(zero, y + 38, knob, y + 38, 6, on ? BLUE : '#4b5d73');
-            r.circle(knob, y + 38, 13, on ? '#d4ebff' : '#909eaf');
+            if (i === 2 && !inches) r.line(zero, y + 24, zero, y + 52, 2, '#4b5d73');
+            if (Math.abs(knob - zero) > 1) r.line(zero, y + 38, knob, y + 38, 6, live ? BLUE : '#4b5d73');
+            r.circle(knob, y + 38, 13, live ? '#d4ebff' : '#909eaf');
             target('time-track-' + i, left - 16, y, right - left + 32, 76, (px) => a.timeSlide(i, v[2] + clamp((px - left) / (right - left), 0, 1) * (v[3] - v[2])), false);
-            text(i === 3 ? String(v[1]) : (i === 2 && v[1] > 0 ? '+' : '') + num(v[1]), 1494, y + 50, 34, on ? WHITE : DIM, { align: 'right', font: 'num' });
-            text(i === 3 ? 'Hz' : 'ms', 1504, y + 50, 20, DIM);
+            text(i === 3 ? String(v[1]) : inches ? v[1].toFixed(1) : (i === 2 && v[1] > 0 ? '+' : '') + num(v[1]), 1494, y + 50, 34, live ? WHITE : DIM, { align: 'right', font: 'num' });
+            text(i === 3 ? 'Hz' : inches ? 'in' : 'ms', 1504, y + 50, 20, DIM);
         });
         button('time-toggle', 44, 440, 400, on ? 'Time correction ON' : 'Time correction OFF', a.timeToggle, on);
-        button('time-step', 460, 440, 316, 'Step: ' + s.timeSteps[s.timeStepIndex][1], a.timeStepSize);
-        button('time-zero', 792, 440, 316, s.timeUndo ? 'Undo reset' : 'Reset delays', a.timeZero);
-        text(['Delay the side closer to you until voices are centered.', 'Same for the right side, if you sit there.',
-            'Go for the tightest, loudest bass.', 'Match the low-pass on your sub amp.'][s.timeSelected], 1132, 473, 18, DIM);
+        button('mode-distance', 460, 440, 190, 'Distances', () => a.mode('distance'), byDist);
+        button('mode-manual', 658, 440, 190, 'Fine-tune', () => a.mode('manual'), !byDist);
+        button('time-step', 872, 440, 330, 'Step: ' + s.timeSteps[s.timeStepIndex][byDist ? 2 : 1], a.timeStepSize);
+        button('time-zero', 1218, 440, 340, s.timeUndo ? 'Undo' : byDist ? 'Clear distances' : 'Reset delays', a.timeZero);
+        const hint = byDist ? ['Head to the left door speaker', 'Head to the right door speaker', 'Head to the sub cones', 'Match the low-pass on your sub amp']
+            : ['Add until voices are centered', 'Only if you sit on the right', 'Go for the tightest, loudest bass', 'Match the low-pass on your sub amp'];
+        if (!warn) text(hint[s.timeSelected], 1534, 80, 20, DIM, { align: 'right' });
     } else if (s.page === 1) {
         const cp = s.dspStatus && s.dspStatus.carplay, f = cp && cp.filter;
         panel(44, 92, 760, 330); panel(828, 92, 730, 330);

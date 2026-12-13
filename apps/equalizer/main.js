@@ -6,17 +6,18 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const { draw } = require('./view');
 const DSP = require('./kit/dsp-client');
+const Dist = require('./distances');
 
 const TABS = ['Time', 'CarPlay', 'Diagnostics'];
 const TIME_STEP_US = 1e6 / 48000;   // one sample of CarPlay music
-const TIME_STEPS = [[1, '0.02 ms / 1 Hz'], [5, '0.10 ms / 5 Hz'], [24, '0.50 ms / 10 Hz']], HZ_STEPS = [1, 5, 10];
+const TIME_STEPS = [[1, '0.02 ms / 1 Hz', '0.5 in / 1 Hz'], [5, '0.10 ms / 5 Hz', '1 in / 5 Hz'], [24, '0.50 ms / 10 Hz', '5 in / 10 Hz']], HZ_STEPS = [1, 5, 10], INCH_STEPS = [0.5, 1, 5];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 mgu.run({
     start(ctx) {
-        const { ui, log } = ctx;
+        const { ui, log } = ctx, store = new Dist.Store(ctx.dataDir);
         const s = { page: 0, tabs: TABS, version: ctx.spec.version, status: 'Connecting to the audio service …', busy: false,
-            targets: [], timeSelected: 0, timeSteps: TIME_STEPS, timeStepIndex: 1, timeUndo: null,
+            targets: [], timeSelected: 0, timeSteps: TIME_STEPS, timeStepIndex: 1, timeUndo: null, dist: store.data, replaceAt: 0,
             dspOnline: false, dspStatus: null, dspConfig: DSP.defaults(), dspError: '', diagnostics: '', carplayConfirm: null };
         const dspOpts = { runtime: ctx.dspRuntime || process.env.MGU_DSP_RUNTIME || DSP.RUNTIME };
         const dspRequest = ctx.dspRequest || DSP.request;
@@ -74,16 +75,53 @@ mgu.run({
             else if (i === 2) a.subUs = timeGrid(v, -DSP.ALIGN_MAX_US);
             else a.crossoverHz = clamp(Math.round(v), 40, 250);
         }
+        // ---- Distances: the three measurements set the delays ----
+        const byDistance = () => s.dist.mode === 'distance';
+        const timeCopy = () => ({ align: timeConfig(), dist: JSON.parse(JSON.stringify(s.dist)) });
+        function saveDist() { try { store.save(); } catch (e) { log.warn('distances not saved: ' + (e.message || e)); } }
+        function handTuned() {
+            if (!Dist.complete(s.dist)) { const a = timeConfig(); return !!(a.leftUs || a.rightUs || a.subUs); }
+            const a = timeConfig(), d = Dist.delays(s.dist, DSP.ALIGN_MAX_US);
+            return ['leftUs', 'rightUs', 'subUs'].some((k) => Math.abs(a[k] - d[k]) > 25);
+        }
+        async function distPut(i, inch) {
+            if (!s.dspOnline || !s.dspStatus) throw new Error('Audio service not connected. Check Diagnostics.');
+            const before = timeCopy(), was = Dist.complete(s.dist), replacing = handTuned();
+            if (replacing && (was || s.dist.set.filter(Boolean).length === 2 && !s.dist.set[i]) && Date.now() - s.replaceAt > 8000) {
+                s.replaceAt = Date.now();
+                return message('This replaces the delays you set by hand · press again to continue');
+            }
+            s.replaceAt = 0;
+            const next = { values: s.dist.values.slice(), set: s.dist.set.slice(), mode: s.dist.mode };
+            next.values[i] = clamp(Math.round(inch * 2) / 2, Dist.MIN, Dist.MAX); next.set[i] = true;
+            if (Dist.complete(next)) {
+                const d = Dist.delays(next, DSP.ALIGN_MAX_US);
+                await timeSet((a) => {
+                    a.leftUs = timeGrid(d.leftUs, 0); a.rightUs = timeGrid(d.rightUs, 0); a.subUs = timeGrid(d.subUs, -DSP.ALIGN_MAX_US);
+                    if (!was) a.enabled = true;       // the last measurement is in: let it be heard
+                }, true);
+                if (replacing) s.timeUndo = before;
+                if (d.capped) message('Limited to 5 ms: check that measurement');
+            } else message('Saved · ' + next.set.filter((x) => !x).length + ' more to measure');
+            s.dist = store.data = next; saveDist();
+        }
+        function setMode(mode) { s.dist.mode = mode; s.replaceAt = 0; saveDist(); labels(); kick(); }
         function timeStep(d) {
+            if (byDistance() && s.timeSelected < 3) {
+                return distPut(s.timeSelected, s.dist.values[s.timeSelected] + d * INCH_STEPS[s.timeStepIndex]);
+            }
             const i = s.timeSelected, size = TIME_STEPS[s.timeStepIndex][0] * TIME_STEP_US;
             return timeSet((a) => timePut(a, i, i === 3 ? a.crossoverHz + d * HZ_STEPS[s.timeStepIndex] : [a.leftUs, a.rightUs, a.subUs][i] + d * size));
         }
         async function timeReset() {
-            const undo = s.timeUndo, before = timeConfig();
+            const undo = s.timeUndo, before = timeCopy();
             await timeSet((a) => {
-                const from = undo || { leftUs: 0, rightUs: 0, subUs: 0 };
+                const from = undo ? undo.align : { leftUs: 0, rightUs: 0, subUs: 0 };
                 a.leftUs = from.leftUs; a.rightUs = from.rightUs; a.subUs = from.subUs;
             }, true);
+            const mode = s.dist.mode;
+            if (undo) s.dist = store.data = undo.dist; else if (byDistance()) s.dist = store.data = Dist.fresh();
+            s.dist.mode = mode; saveDist();
             s.timeUndo = undo ? null : before;
         }
         const timeToggle = () => timeSet((a) => { a.enabled = !(a.enabled && s.dspConfig.enabled); }, true);
@@ -121,8 +159,9 @@ mgu.run({
             timeSelect(i) { if (!s.busy) { s.timeSelected = i; kick(); } },
             timeStep: (d, i) => run(async () => { s.timeSelected = i; await timeStep(d); }),
             // Tap on a slider: 0.1 ms or 5 Hz grid; the buttons do the fine work.
-            timeSlide: (i, v) => run(async () => { s.timeSelected = i; await timeSet((a) => timePut(a, i, i === 3 ? Math.round(v / 5) * 5 : Math.round(v / 100) * 100)); }),
+            timeSlide: (i, v) => run(async () => { s.timeSelected = i; if (byDistance() && i < 3) return distPut(i, Math.round(v)); await timeSet((a) => timePut(a, i, i === 3 ? Math.round(v / 5) * 5 : Math.round(v / 100) * 100)); }),
             timeStepSize() { s.timeStepIndex = (s.timeStepIndex + 1) % TIME_STEPS.length; kick(); },
+            mode: (m) => { if (!s.busy) setMode(m); },
             timeToggle: () => run(timeToggle), timeZero: () => run(timeReset),
             open: (i) => { if (!s.busy) page(i); },
             carplayToggle: () => run(carplayToggle), carplayActivate: () => run(() => carplayRequest('activate')),
@@ -130,6 +169,7 @@ mgu.run({
         };
         ui.onClick('BTN_NEXT', () => { if (s.page === 0) actions.timeSelect((s.timeSelected + 1) % 4); });
         ui.onClick('BTN_STEP', () => { if (s.page === 0) actions.timeStepSize(); });
+        ui.onClick('BTN_MODE', () => { if (s.page === 0) actions.mode(byDistance() ? 'manual' : 'distance'); });
         ui.onClick('BTN_DEC', () => { if (s.page === 0) return run(() => timeStep(-1)); });
         ui.onClick('BTN_INC', () => { if (s.page === 0) return run(() => timeStep(1)); });
         ui.onClick('BTN_APPLY', () => run(async () => { await (s.page === 0 ? timeToggle() : s.page === 1 ? carplayToggle() : report()); labels(); }));
@@ -160,6 +200,8 @@ mgu.run({
         labels(); render().catch((e) => log.warn(e));
         setImmediate(() => run(async () => {
             await readDsp(); await retireEq();
+            // First start: measure. Delays from an earlier version: keep showing the sliders that set them.
+            if (!s.dist.mode) s.dist.mode = handTuned() ? 'manual' : 'distance';
             const cp = carplayStatus();
             message(!s.dspOnline ? 'Audio service not available · check it in MGU Store' : cp && cp.autoOffAt && !cp.enabled ? cp.reason : 'Ready');
         }));
