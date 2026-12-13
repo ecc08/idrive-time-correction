@@ -39,7 +39,6 @@ jobs:
       - run: node tests/equalizer_carplay.test.js
       - run: node tests/equalizer_mix.test.js
       - run: node tests/equalizer_client_math.test.js
-      - run: node kit/tools/test_equalizer.js
       - run: node tests/equalizer_video_pipe.test.js
       - run: python3 tests/equalizer_store.test.py
   node8:

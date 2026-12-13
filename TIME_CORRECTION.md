@@ -1,6 +1,6 @@
 # Time correction for CarPlay music (iDrive 7)
 
-A modified copy of NamelsMissing's Equalizer DSP (GPL-3.0) with a **Time** tab.
+Built on NamelsMissing's Equalizer DSP (GPL-3.0), with the equalizer removed from the app and time correction added.
 
 **Status: passes its tests on a Mac and on Linux, never run in a car.** The compiled filter is tested on Linux with
 simulated CarPlay audio. Real CarPlay, the head unit's load and the sound in the car are still untested.
@@ -61,16 +61,14 @@ the subwoofers (not the back of the box; for two subs, the point between them). 
 
 Subs that face the rear sit behind their own box, so their sound travels further than the tape says. Expect to end up higher.
 
-## Equalizer
+## BMW's own sound settings
 
-Time correction and EQ have separate switches. The EQ here changes CarPlay music before it reaches BMW's equalizer, so the two add up.
-Use one and leave the other flat. Turn surround processing off while tuning, because it changes the timing between speakers.
-
-BMW Sound and Setup are hidden. To show them: app settings, **Advanced tabs**.
+This app has no equalizer. Use the Harman Kardon one in iDrive, which works for every source.
+Turn surround off while tuning, because it changes the timing between speakers.
 
 ## Tuning (parked, car in its normal listening state)
 
-1. Turn the Kicker's gain and the volume down. Set the Kicker's bass boost to zero and the EQ flat.
+1. Turn the Kicker's gain and the volume down. Set the Kicker's bass boost to zero and iDrive's equalizer flat.
 2. Set the Time tab's crossover close to the Kicker's low-pass setting. 80 Hz is a good start.
 3. **Left/right:** play a track with a centred voice. Add delay to the side nearest you until the voice sits in the middle of the dash. On a left-hand-drive car that is the left side, often around 0.5 to 1.5 ms.
 4. **Subwoofer:** play a steady tone at the crossover frequency. From the driver's seat, step the Subwoofer control and keep the loudest setting. Then flip the Kicker's phase or polarity and repeat. Keep the better of the two.

@@ -1,189 +1,78 @@
 'use strict';
-// End-to-end UI flow with the real app, persistence and a mock audio provider.
+// End-to-end UI flow with the real app and the real configuration service.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { headUnit } = require('./hu-stub');
-const { provider } = require('./test_equalizer');
-const { Storage } = require('../../apps/equalizer/storage');
 const { Service } = require('../../native/equalizer-dsp/server');
+const Core = require('../../native/equalizer-dsp/core');
 
 async function main() {
-    const root = path.resolve(__dirname, '../..'), dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eq-ui-'));
+    const root = path.resolve(__dirname, '../..'), dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-ui-'));
     const out = path.resolve(root, '../qa/mapped'); fs.mkdirSync(out, { recursive: true });
-    const p = provider(); let image, speed = null;
+    let image, speed = null, offline = false;
     const dsp = new Service({ runtime: path.join(dataDir, 'unused-run'), stateFile: path.join(dataDir, 'dsp-state.json'), carplay: false });
-    // Simulated CarPlay switch of the DSP service (the real one is covered by tests/equalizer_carplay.test.js).
-    const carplay = { enabled: false, phase: 'off', active: false, pid: 0, reason: '', error: '', filter: null, busy: false };
-    const carplayCalls = [];
-    const status = () => Object.assign(dsp.status(), { carplay: Object.assign({}, carplay) });
-    const hu = headUnit(path.join(root, 'dist/equalizer'), {
-        dataDir, sets: {}, log: { info() {}, warn() {}, error(e) { throw e; } },
-        image: async (name, cv) => { image = cv; },
-    });
+    // Left over from a version with an equalizer: loud bass, switched on.
+    const old = Core.defaults(); old.enabled = true; old.bands[2].gainDb = 9; dsp.set(old, 0);
+    const carplay = { enabled: false, phase: 'off', active: false, pid: 0, reason: '', error: '', filter: null, busy: false, bootAttempts: 0, maxBootAttempts: 2, autoOffAt: null };
+    const calls = [], status = () => Object.assign(dsp.status(), { carplay: Object.assign({}, carplay) });
+    const hu = headUnit(path.join(root, 'dist/equalizer'), { dataDir, sets: {}, log: { info() {}, warn() {}, error(e) { throw e; } }, image: async (n, cv) => { image = cv; } });
     hu.ui.text = async () => {};
-    p.sig.watch = async (iface, inst, handlers) => { if (handlers && handlers.statusCarSpeed2) speed = handlers.statusCarSpeed2; return {}; };
-    hu.ctx.signals = p.sig;
+    hu.ctx.signals = { watch: async (i, n, h) => { speed = h.statusCarSpeed2; return {}; } };
     hu.ctx.onStatusText = (t) => { hu.lastStatus = t; };
-    // UI checks use the real configuration service with direct transport. The
-    // separate DSP suite exercises the native Unix sockets in GitHub CI.
-    hu.ctx.dspRequest = async (q, opts) => {
-        if (q.op === 'status') return status();
+    hu.ctx.dataDir = dataDir;
+    hu.ctx.dspRequest = async (q) => {
+        if (offline) throw new Error('DSP service does not answer');
+        if (q.op === 'set') { dsp.set(q.config, q.expectedRevision); return status(); }
         if (q.op === 'carplay') {
-            carplayCalls.push({ action: q.action, timeout: opts && opts.timeout });
-            if (q.action === 'enable' || q.action === 'activate') Object.assign(carplay, { enabled: true, phase: 'active', active: true, pid: 4242,
-                filter: { armed: 1, rate: 48000, processed_frames: 480000, bypassed_frames: 96000, dsp_blocks: 400, dsp_avg_us: 512.3, dsp_max_us: 990.1, applies: 2, rejects: 0 } });
-            if (q.action === 'disable') Object.assign(carplay, { enabled: false, phase: 'off', active: false, pid: 0, filter: null });
-            return status();
+            calls.push(q.action); const on = q.action !== 'disable';
+            Object.assign(carplay, { enabled: on, phase: on ? 'active' : 'off', active: on, pid: on ? 4242 : 0, autoOffAt: null, reason: '',
+                filter: on ? { armed: 1, rate: 48000, processed_frames: 480000, bypassed_frames: 96000, dsp_blocks: 400, dsp_avg_us: 512.3, dsp_max_us: 990.1, applies: 2, rejects: 0 } : null });
         }
-        return Object.assign(dsp.set(q.config, q.expectedRevision), { carplay: Object.assign({}, carplay) });
+        return status();
     };
-    const press = async (name) => { assert(hu.handlers[name], name); await hu.handlers[name]({ row: 0 }); };
-    const target = (key) => { const q = hu.display.pageTargets.find((x) => x.key === key); assert(q, 'target ' + key); return q.run(); };
-    // Tab order on screen: Time, CarPlay, EQ, BMW Sound, Presets, Setup, Diagnostics.
-    const ORDER = [6, 5, 0, 1, 2, 3, 4]; let at = 6;
-    const tab = async (p) => { while (at !== p) { await press('BTN_PAGE'); at = ORDER[(ORDER.indexOf(at) + 1) % ORDER.length]; } };
-    const state = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'equalizer-state.json'), 'utf8'));
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const press = async (n) => { assert(hu.handlers[n], n); await hu.handlers[n]({ row: 0 }); await hu.loopFn(); };
+    const tap = async (key) => { const q = hu.display.pageTargets.find((x) => x.key === key); assert(q, 'target ' + key); await q.run(); await wait(20); await hu.loopFn(); };
     const shot = async (name) => {
-        await hu.loopFn(); assert(image);
-        assert(hu.lastStatus, 'status hook'); assert(!/not confirm|Invalid|Cannot|undefined/.test(hu.lastStatus), name + ': ' + hu.lastStatus);
+        await hu.loopFn(); assert(!/Cannot|undefined|Invalid/.test(hu.lastStatus), name + ': ' + hu.lastStatus);
         fs.writeFileSync(path.join(out, name + '.png'), Buffer.isBuffer(image) ? image : image.png());
-        (hu.display.pageTargets || []).forEach((q) => assert.equal(typeof q.run, 'function', 'controller target ' + q.key));
     };
+    const near = (x, y) => assert(Math.abs(x - y) < 0.1, x + ' ~ ' + y), align = () => dsp.config.align;
+    const flat = () => { assert.equal(dsp.config.eq, false); assert(dsp.config.bands.every((b) => b.gainDb === 0)); };
     try {
-        assert.equal(hu.settings.get('advanced'), false, 'simple tabs by default'); hu.settings.values.advanced = true;
-        hu.start(); await wait(100);
-        await press('BTN_REFRESH'); assert.equal(p.state.writes.length, 0);
-        // ---- Time correction: opens first, every step is applied at once ----
+        hu.start(); await wait(100); await hu.loopFn();
+        flat(); assert.equal(dsp.config.enabled, false, 'an old equalizer setting stops playing when the app opens');
         await shot('time-off');
-        await target('time-toggle'); await wait(20); assert.equal(dsp.config.align.enabled, true); assert.equal(dsp.config.enabled, true);
-        const tap = async (key) => { await target(key); await wait(20); await hu.loopFn(); }, near = (x, y) => assert(Math.abs(x - y) < 0.1, x + ' ~ ' + y);
-        const slide = async (key, part) => { const q = hu.display.pageTargets.find((x) => x.key === key) || null; assert(!q, 'sliders are touch only'); };
-        await slide('time-track-0');
-        await press('BTN_INC'); near(dsp.config.align.leftUs, 104.17);
-        await tap('time-step'); await tap('time-plus-0'); await tap('time-plus-0'); near(dsp.config.align.leftUs, 1104.17);
-        await tap('time-step'); await tap('time-minus-0'); near(dsp.config.align.leftUs, 1083.33);          // one sample
-        await tap('time-minus-1'); assert.equal(dsp.config.align.rightUs, 0, 'never below zero');
-        await tap('time-step'); await tap('time-step'); for (let i = 0; i < 4; i++) await tap('time-plus-2');
-        near(dsp.config.align.subUs, 2000);
-        await tap('time-step'); await tap('time-step'); await tap('time-plus-3'); assert.equal(dsp.config.align.crossoverHz, 85);
-        const tuned = JSON.stringify(dsp.config.align);
-        await tap('time-zero'); assert.equal(dsp.config.align.leftUs, 0); assert.equal(dsp.config.align.subUs, 0);
-        await tap('time-zero'); assert.equal(JSON.stringify(dsp.config.align), tuned, 'reset can be undone');
-        // Touch: middle of the subwoofer slider is zero, then back.
-        hu.display.onTap(1036, 106 + 2 * 82 + 38); await wait(20); near(dsp.config.align.subUs, 0);
-        for (let i = 0; i < 20; i++) await tap('time-plus-2'); near(dsp.config.align.subUs, 2083.33); await hu.loopFn();
-        await tap('time-2');
-        await shot('time-on');
-        const kept = JSON.stringify(dsp.config.align);
-        await press('BTN_APPLY'); assert.equal(dsp.config.align.enabled, false); await press('BTN_APPLY');
-        assert.equal(JSON.stringify(dsp.config.align), kept, 'switching off keeps the delays');
-        { const c = JSON.parse(JSON.stringify(dsp.config)); c.enabled = false; dsp.set(c, dsp.revision); await press('BTN_REFRESH'); }
-        await tab(0);
-        // ---- DSP: 15 bands, frequency on the 1/12-octave grid, Q, filter type, preamp ----
-        assert.equal(dsp.config.bands.length, 15);
-        await shot('dsp-15-bands');
-        await press('BTN_INC'); assert.equal(dsp.config.bands[0].gainDb, 0, 'DSP changes remain staged');
-        await press('BTN_APPLY'); assert.equal(dsp.config.bands[0].gainDb, 0.5);
-        await press('BTN_DEC'); await press('BTN_APPLY'); assert.equal(dsp.config.bands[0].gainDb, 0);
-        await press('BTN_NEXT'); await press('BTN_NEXT'); await press('BTN_NEXT');   // band 4 = 100 Hz
-        await press('BTN_PARAM'); await press('BTN_DEC'); await press('BTN_DEC'); await press('BTN_APPLY');
-        assert.equal(dsp.config.bands[3].frequencyHz, 90, '1/12-octave steps: 100 -> 95 -> 90 Hz');
-        await press('BTN_INC'); await press('BTN_INC'); await press('BTN_INC'); await press('BTN_APPLY');
-        assert.equal(dsp.config.bands[3].frequencyHz, 106);
-        await press('BTN_PARAM'); await press('BTN_DEC'); await press('BTN_APPLY'); assert.equal(dsp.config.bands[3].q, 1.3);
-        await press('BTN_PARAM'); await press('BTN_INC'); await press('BTN_APPLY'); assert.equal(dsp.config.bands[3].type, 'lowshelf');
-        await press('BTN_PARAM'); await press('BTN_DEC'); await press('BTN_APPLY'); assert.equal(dsp.config.preampDb, -0.5);
-        await target('band-3'); await press('BTN_PARAM');   // back to Gain
-        for (let i = 0; i < 8; i++) await press('BTN_INC');
-        await press('BTN_APPLY'); assert.equal(dsp.config.bands[3].gainDb, 4);
-        await shot('dsp-lowshelf');
-        // Q of a shelf is limited to 2; switching a wide peak to a shelf resets Q.
-        const v = JSON.parse(JSON.stringify(dsp.config)); v.bands[5].q = 8; dsp.set(v, dsp.revision);
-        await press('BTN_REFRESH'); await target('band-5');
-        await press('BTN_PARAM'); await press('BTN_PARAM'); await press('BTN_PARAM');   // Typ
-        await press('BTN_INC'); await press('BTN_APPLY');
-        assert.equal(dsp.config.bands[5].type, 'lowshelf'); assert.equal(dsp.config.bands[5].q, 0.7);
-        await press('BTN_PARAM'); await press('BTN_PARAM');   // back to Gain
-        // Immediate enable/disable must persist without separately pressing Apply.
-        await target('dsp-on'); assert.equal(dsp.config.enabled, true, 'DSP ON must commit immediately');
-        assert.equal(dsp.config.eq, undefined);
-        await target('dsp-bypass'); assert.equal(dsp.config.eq, false, 'EQ OFF must commit immediately');
-        assert.equal(dsp.config.enabled, true, 'EQ OFF never stops time correction'); assert.equal(dsp.config.align.enabled, true);
-        // ---- BMW sound: automatic detection, read-only ----
-        await tab(3);
-        await shot('setup-idle');
-        await press('BTN_APPLY');                            // Erkennung starten
-        await shot('setup-recording');
-        for (const [key, values] of [[30, [-12, 12, 0]], [31, [-10, 10, 0]]]) {
-            for (const value of values) { p.state.system[key] = value; await wait(800); }
-        }
-        await press('BTN_APPLY');                            // Auswerten
-        await shot('setup-result');
-        await press('BTN_APPLY');                            // Speichern
-        assert.equal(state().bindings.bass.key, 30); assert.equal(state().bindings.treble.key, 31);
-        assert.equal(state().bindings.bass.low, -12); assert.equal(state().bindings.bass.center, 0);
-        assert.equal(state().bindings.treble.high, 10);
-        assert.equal(p.state.writes.length, 0, 'detection must never write');
-        // ---- BMW-Klang uses the detected controls ----
-        await tab(1);
-        await shot('tone-live');
-        await press('BTN_INC'); assert.equal(p.state.system[30], 0, 'edits are staged');
-        await press('BTN_APPLY'); assert.equal(p.state.system[30], 1);
-        // ---- Profiles ----
-        await tab(2);
-        await shot('presets');
-        await press('BTN_NEXT'); await press('BTN_NEXT'); await press('BTN_NEXT');
-        await press('BTN_DEC'); assert.equal(state().dspProfiles['1'].config.bands.length, 15);
-        const savedAt = state().dspProfiles['1'].at; await wait(5);
-        await press('BTN_DEC'); assert.equal(state().dspProfiles['1'].at, savedAt, 'replacing a preset needs a second press');
-        await press('BTN_DEC'); assert.notEqual(state().dspProfiles['1'].at, savedAt);
-        await press('BTN_PROFILE_EDIT'); await press('BTN_INC'); await press('BTN_APPLY');
-        assert.equal(state().dspProfiles['1'].name, 'Qreset 1');
-        const altered = JSON.parse(JSON.stringify(dsp.config)); altered.bands[0].gainDb = 6; dsp.set(altered, dsp.revision);
-        p.state.system[30] = 0; await press('BTN_REFRESH'); await press('BTN_INC');
-        assert.equal(dsp.config.bands[0].gainDb, 6, 'profile preview does not write');
-        await press('BTN_APPLY'); assert.equal(dsp.config.bands[0].gainDb, 0); assert.equal(p.state.system[30], 0, 'DSP profile leaves native BMW values alone');
-        // ---- CarPlay tab ----
-        assert.equal(JSON.stringify(dsp.config.align), kept, 'a preset never changes the delays');
-        await tab(5);
-        await shot('carplay-off');
-        await press('BTN_APPLY');
-        assert.equal(carplayCalls.length, 0, 'no standstill confirmation: nothing is switched');
+        await tap('time-toggle'); assert.equal(align().enabled, true); assert.equal(dsp.config.enabled, true); flat();
+        await press('BTN_INC'); near(align().leftUs, 104.17);
+        await tap('time-step'); await tap('time-plus-0'); await tap('time-plus-0'); near(align().leftUs, 1104.17);
+        await press('BTN_STEP'); await tap('time-minus-0'); near(align().leftUs, 1083.33);
+        await tap('time-minus-1'); assert.equal(align().rightUs, 0, 'never below zero');
+        await tap('time-step'); await tap('time-step'); for (let i = 0; i < 4; i++) await tap('time-plus-2'); near(align().subUs, 2000);
+        await tap('time-step'); await tap('time-step'); await tap('time-plus-3'); assert.equal(align().crossoverHz, 85);
+        const tuned = JSON.stringify(align());
+        await tap('time-zero'); assert.equal(align().leftUs, 0); await tap('time-zero'); assert.equal(JSON.stringify(align()), tuned, 'reset can be undone');
+        hu.display.onTap(1036, 308); await wait(20); near(align().subUs, 0); await hu.loopFn();
+        for (let i = 0; i < 20; i++) await tap('time-plus-2'); near(align().subUs, 2083.33);
+        await shot('time-filter-off');
+        const kept = JSON.stringify(align());
+        await press('BTN_APPLY'); assert.equal(dsp.config.enabled, false); await press('BTN_APPLY'); assert.equal(JSON.stringify(align()), kept, 'off keeps the delays'); flat();
+        // ---- CarPlay: parked and confirmed only ----
+        await tap('time-status'); await tap('carplay-toggle'); assert.equal(calls.length, 0, 'not parked');
         speed({ speedVehicleCentreOfGravity: 0 });
-        await press('BTN_APPLY'); assert.equal(carplayCalls.length, 0, 'first tap only asks for confirmation');
-        await shot('carplay-confirm');
-        await press('BTN_APPLY');
-        assert.deepEqual(carplayCalls, [{ action: 'enable', timeout: 60000 }]);
+        await tap('carplay-toggle'); assert.equal(calls.length, 0, 'asks first'); await tap('carplay-toggle'); assert.deepEqual(calls, ['enable']);
         await shot('carplay-active');
-        { const c = JSON.parse(JSON.stringify(dsp.config)); c.enabled = true; dsp.set(c, dsp.revision); await press('BTN_REFRESH'); }
-        await tab(6); await shot('time-playing'); await tab(5);
-        speed({ speedVehicleCentreOfGravity: 8 });
-        await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls.length, 1, 'refused while driving');
-        speed({ speedVehicleCentreOfGravity: 0 });
-        await press('BTN_APPLY'); await press('BTN_APPLY'); assert.equal(carplayCalls[1].action, 'disable');
-        // ---- Safety check tripped: both tabs say so, switching on again clears it ----
-        Object.assign(carplay, { autoOffAt: '2026-12-13T10:00:00.000Z', bootAttempts: 0, maxBootAttempts: 2,
-            reason: 'Switched off automatically: CarPlay was not stable with the filter after two starts in a row.' });
-        await press('BTN_REFRESH'); await shot('carplay-tripped'); await tab(6); await shot('time-tripped');
-        Object.assign(carplay, { autoOffAt: null, reason: '' });
-        // ---- Diagnose ----
-        await tab(4);
-        await press('BTN_APPLY');
-        const diagnostic = JSON.parse(fs.readFileSync(path.join(dataDir, 'equalizer-diagnostics.json')));
-        assert.equal(diagnostic.app, 'equalizer'); assert(!JSON.stringify(diagnostic).includes('VIN'));
-        await shot('diagnostics');
-        // ---- Simple mode: Time, CarPlay, EQ, Presets, Diagnostics ----
-        await tab(3); hu.settings.set('advanced', false); await shot('simple-time');   // a hidden tab falls back to Time
-        await press('BTN_PAGE'); await press('BTN_PAGE'); await shot('simple-eq');
-        await press('BTN_INC'); await shot('simple-eq-pending');
-        await press('BTN_PAGE'); await press('BTN_NEXT'); await press('BTN_PAGE'); await press('BTN_PAGE'); await hu.loopFn();
-        await target('time-toggle'); await wait(20); await target('time-toggle'); await wait(20); assert.equal(dsp.config.align.enabled, true);
-        assert(new Storage(dataDir, { warn() {} }).state.bindings.bass);
-        console.log('PASS UI: 15 bands with frequency/Q/type/preamp, bypass, automatic BMW detection without writes, BMW-Klang, DSP profiles, CarPlay switch with standstill and confirmation, export, controller targets and persistence');
-        console.log('UI preview files: ' + out);
+        await press('BTN_PAGE'); await shot('diagnostics'); await tap('export');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'time-correction-diagnostics.json'))).app, 'time-correction');
+        await press('BTN_PAGE'); await shot('time-playing');
+        // ---- Tripped safety check and missing service are visible on the first tab ----
+        Object.assign(carplay, { enabled: false, phase: 'off', active: false, filter: null, autoOffAt: '2026-12-13T10:00:00.000Z', reason: 'Switched off automatically: CarPlay was not stable with the filter after two starts in a row.' });
+        await press('BTN_REFRESH'); await shot('time-tripped');
+        offline = true; await press('BTN_REFRESH'); await shot('time-offline'); await tap('time-plus-0'); assert(/not connected/.test(hu.lastStatus));
+        offline = false; await press('BTN_REFRESH'); await tap('time-plus-0'); near(align().leftUs, 1187.5);
+        console.log('PASS UI: time correction, undo, retired equalizer, CarPlay switch, report, safety and offline messages');
     } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 }
 main().then(() => process.exit(0), (e) => { console.error(e.stack); process.exit(1); });

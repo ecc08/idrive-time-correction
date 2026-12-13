@@ -11,7 +11,8 @@ third-party notices are kept in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 ## Changes, December 2026
 
 - Time correction: per-side delay, subwoofer shift and a crossover in the audio filter, the DSP service and the app (new Time tab, settings format v3).
-- App and service messages translated from German to English; tabs reordered; app title changed.
+- Messages translated from German to English; app title and screens changed.
+- The app's equalizer, presets and BMW sound controls removed. The service and filter still contain the original equalizer code, which the app keeps flat.
 - Large audio buffers moved off the audio thread's stack.
 - Store catalog reduced to this app and its DSP service. Tests and build checks extended.
 

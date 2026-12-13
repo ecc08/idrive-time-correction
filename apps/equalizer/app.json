@@ -1,46 +1,12 @@
 {
   "id": "equalizer",
   "title": "Time Correction",
-  "description": "Time correction (left/right delay and subwoofer alignment) and a 15-band equalizer for CarPlay music.",
-  "version": "0.8.0",
+  "description": "Time correction for CarPlay music: left/right delay, subwoofer alignment and crossover.",
+  "version": "0.9.0",
   "vendor": "custom",
   "loggingId": "OA9E",
-  "iconGlyph": "EQ",
+  "iconGlyph": "TC",
   "signals": {
-    "org.genivi.am.commandinterface.CommandControl": {
-      "_instances": "1",
-      "_optional": "Audio manager not available; only supported sound sources work",
-      "_methods": [
-        "getListMainSinks",
-        "getListMainSinkSoundProperties",
-        "setMainSinkSoundProperty",
-        "getListSystemProperties",
-        "setSystemProperty",
-        "getListMainSources",
-        "getListMainConnections",
-        "connect",
-        "disconnect"
-      ],
-      "_broadcasts": [
-        "mainSinkSoundPropertyChanged",
-        "systemPropertyChanged"
-      ]
-    },
-    "de.bmw.infotainment.am.carequalizing.CarSpecificEqualizingData": {
-      "_instances": [
-        "1",
-        "2"
-      ],
-      "_optional": "Car-specific EQ data not available; the audio manager still works",
-      "_methods": [
-        "getAllEQData",
-        "getEQData",
-        "setEQData"
-      ],
-      "_broadcasts": [
-        "eqDataChanged"
-      ]
-    },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "_optional": "Standstill cannot be confirmed",
       "statusCarSpeed2": "rs"
@@ -54,23 +20,23 @@
       "buttons": [
         [
           "BTN_NEXT",
-          "Choose control"
-        ],
-        [
-          "BTN_PARAM",
-          "EQ parameter"
+          "Choose setting"
         ],
         [
           "BTN_DEC",
-          "−"
+          "-"
         ],
         [
           "BTN_INC",
           "+"
         ],
         [
+          "BTN_STEP",
+          "Step size"
+        ],
+        [
           "BTN_APPLY",
-          "Apply"
+          "On/off"
         ],
         [
           "BTN_PAGE",
@@ -78,23 +44,7 @@
         ],
         [
           "BTN_REFRESH",
-          "Read values"
-        ],
-        [
-          "BTN_DSP_ON",
-          "EQ on"
-        ],
-        [
-          "BTN_BYPASS",
-          "EQ off"
-        ],
-        [
-          "BTN_SETTINGS",
-          "Settings"
-        ],
-        [
-          "BTN_PROFILE_EDIT",
-          "Edit preset"
+          "Read status"
         ]
       ]
     }
@@ -151,12 +101,6 @@
           "Software"
         ]
       ]
-    },
-    {
-      "key": "advanced",
-      "label": "Advanced tabs (BMW Sound, Setup)",
-      "type": "bool",
-      "default": false
     }
   ]
 }

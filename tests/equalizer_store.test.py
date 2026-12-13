@@ -9,7 +9,7 @@ for name in ('equalizer', 'mgu-equalizer-dsp'):
     assert name in entries, name
 app = json.loads((ROOT / 'apps/equalizer/app.json').read_text())
 tool = json.loads((ROOT / 'native/equalizer-dsp/component.json').read_text())
-assert app['version'] == entries['equalizer']['version'] == '0.8.0'
+assert app['version'] == entries['equalizer']['version'] == '0.9.0'
 assert tool['version'] == entries['mgu-equalizer-dsp']['version'] == '0.6.0'
 assert entries['equalizer']['requires']['mgu-equalizer-dsp'] == tool['version']
 for f in tool['files']:
@@ -40,15 +40,14 @@ assert (ROOT / 'kit/runtime/dsp-client.js').is_file()
 for gone in ('test_music.js', 'music_export.js', 'bmw_music.js'):
     assert not (ROOT / 'apps/equalizer' / gone).exists(), gone
 assert not {'BTN_MUSIC', 'BTN_MUSIC_EXPORT', 'BTN_BMW_ORIGINAL', 'BTN_BMW_DSP', 'BTN_BMW_STOP'} & {b[0] for b in app['screens'][0]['buttons']}
-assert any(b[0] == 'BTN_DSP_ON' for b in app['screens'][0]['buttons'])
-assert any(b[0] == 'BTN_BYPASS' for b in app['screens'][0]['buttons'])
+assert {b[0] for b in app['screens'][0]['buttons']} == {'BTN_NEXT', 'BTN_DEC', 'BTN_INC', 'BTN_STEP', 'BTN_APPLY', 'BTN_PAGE', 'BTN_REFRESH'}
 sys.path.insert(0, str(ROOT / 'kit/tools'))
 from build import build_ui, manifest_for
 
 assert build_ui(app)[3]['MAIN']
 assert build_ui(app)[3]['MAIN']
 proxies = manifest_for(app)['proxies']
-assert 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer' not in proxies
-assert {'getListMainConnections', 'getListMainSources', 'connect', 'disconnect'} <= set(
-    proxies['org.genivi.am.commandinterface.CommandControl']['methods'])
+# The app only reads the speed: it no longer touches BMW's sound settings.
+assert 'org.genivi.am.commandinterface.CommandControl' not in proxies
+assert not any('carequalizing' in p for p in proxies)
 print('PASS Store versions, DSP dependencies, socket group, shipped CarPlay filter up to date, generated source manifest and RHMI definitions')
