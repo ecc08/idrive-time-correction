@@ -2,15 +2,19 @@
 
 A modified copy of NamelsMissing's Equalizer DSP (GPL-3.0) with a **Time** tab.
 
-**Status: built and tested on a Mac, never run in a car.** The compiled filter (`libmgu_cp_live.so`) has the right format for the
-head unit, but it has not been executed yet: that needs a Linux PC, which the automatic checks on GitHub provide.
-Do not install it before those checks pass.
+**Status: passes its tests on a Mac and on Linux, never run in a car.** The compiled filter is tested on Linux with
+simulated CarPlay audio. Real CarPlay, the head unit's load and the sound in the car are still untested.
 
 ## Before installing
 
 - iDrive 7 with root access and [MGU Store](https://github.com/robertnisipeanu/mgu-store).
 - If the original Equalizer DSP is installed, switch its CarPlay filter off first. This app replaces it and uses the same ID, so do not update it from the original source.
 - `idrive7-renderd` and `mgu-inputgate` from `cauliflowermossgrape/idrive7-apps`.
+
+## Install (parked, on stable power)
+
+1. MGU Store: **Settings > Add source**, enter `ecc08/idrive-time-correction`, and choose the **main** branch.
+2. Install **Time Correction**. The Store should add its DSP service with it.
 
 ## First start (parked)
 
