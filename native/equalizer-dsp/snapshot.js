@@ -63,7 +63,7 @@ function header(b, layout, size, v, revision) {
     b.writeDoubleLE(v.preampDb, 24);
 }
 function encode(config, revision) {
-    const v = Core.validate(config), v3 = !!(v.align && v.align.enabled), size = v3 ? V3_SIZE : SIZE, b = Buffer.alloc(size);
+    const v = Core.effective(Core.validate(config)), v3 = !!(v.align && v.align.enabled), size = v3 ? V3_SIZE : SIZE, b = Buffer.alloc(size);
     header(b, v3 ? 3 : LAYOUT, size, v, revision);
     b.writeUInt32LE(v.bands.length, 32);
     v.bands.forEach((band, i) => {

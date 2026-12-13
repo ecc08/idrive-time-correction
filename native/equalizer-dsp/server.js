@@ -6,7 +6,7 @@ const Core = require('./core');
 const Snapshot = require('./snapshot');
 const { CarPlay } = require('./carplay');
 const Mix = require('./mix');
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 function mkdir(dir) { if (!fs.existsSync(dir)) fs.mkdirSync(dir, 0o770); }
 class Service {
     constructor(opts) {

@@ -51,6 +51,23 @@ With any delay set, the music plays 2 dB quieter to leave room for peaks.
 
 The split is by frequency, not by speaker. BMW's underseat woofers also play bass, so they move together with the trunk subs.
 
+## Starting values from a tape measure
+
+Measure in a straight line from where your head sits to: the left front speaker, the right front speaker, and the **cones** of
+the subwoofers (not the back of the box; for two subs, the point between them). For a driver on the left:
+
+- Left speakers: right distance minus left distance. Right speakers: 0.
+- Subwoofer: sub distance minus right distance.
+
+Subs that face the rear sit behind their own box, so their sound travels further than the tape says. Expect to end up higher.
+
+## Equalizer
+
+Time correction and EQ have separate switches. The EQ here changes CarPlay music before it reaches BMW's equalizer, so the two add up.
+Use one and leave the other flat. Turn surround processing off while tuning, because it changes the timing between speakers.
+
+BMW Sound and Setup are hidden. To show them: app settings, **Advanced tabs**.
+
 ## Tuning (parked, car in its normal listening state)
 
 1. Turn the Kicker's gain and the volume down. Set the Kicker's bass boost to zero and the EQ flat.

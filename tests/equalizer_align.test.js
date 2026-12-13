@@ -33,4 +33,10 @@ assert.strictEqual(b.length, 600); assert.strictEqual(d.layout, 3); assert.deepS
 const neg = withAlign({ rightUs: 700, subUs: -1500 }); assert.deepStrictEqual(Snapshot.decode(Snapshot.encode(neg, 1)).config.align, neg.align);
 b[560] ^= 1; assert.throws(() => Snapshot.decode(b), /checksum/);
 v.align.enabled = false; assert.strictEqual(Snapshot.encode(v, 9).length, 556);
+// EQ off plays flat but keeps the delays and the stored bands.
+const off = withAlign({ leftUs: 1000 }); off.bands[8].gainDb = 6; off.preampDb = -3; off.eq = false;
+const flat = withAlign({ leftUs: 1000 });
+assert(run(off, noise).equals(run(flat, noise))); assert.strictEqual(Core.validate(off).bands[8].gainDb, 6);
+assert(Snapshot.encode(off, 3).equals(Snapshot.encode(flat, 3))); assert.strictEqual(Core.headroom(off), Client.headroom(off));
+assert.throws(() => Core.validate(Object.assign({}, off, { eq: 1 })), /Invalid/);
 console.log('PASS: time correction service');

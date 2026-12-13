@@ -63,17 +63,17 @@ function draw(r, t, s, a) {
         });
         panel(1160, 114, 398, 326);
         // Highlight the *committed* state, not an unsaved EQ draft.
-        button('dsp-on', 1184, 130, 168, 'DSP ON', a.dspOn, !!s.dspConfig.enabled);
-        button('dsp-bypass', 1363, 130, 169, 'BYPASS', a.dspBypass, !s.dspConfig.enabled);
-        const effective = DSP.headroom(config);
+        button('dsp-on', 1184, 130, 168, 'EQ ON', a.dspOn, s.eqOn(s.dspConfig));
+        button('dsp-bypass', 1363, 130, 169, 'EQ OFF', a.dspBypass, !s.eqOn(s.dspConfig));
+        const effective = DSP.headroom(Object.assign({}, config, { eq: true }));
         const paramNames = ['Gain', 'Frequency', 'Q', 'Type', 'Vorverst.'];
         const paramValue = [db(chosen.gainDb), hz(chosen.frequencyHz), chosen.q.toFixed(1), TYPE_LONG[chosen.type || 'peak'], db(config.preampDb)][s.dspParameter];
         button('dsp-param', 1184, 194, 348, paramNames[s.dspParameter] + ': ' + paramValue, a.parameter);
         button('minus', 1184, 258, 103, '−', () => a.adjust(-1));
         button('plus', 1300, 258, 103, '+', () => a.adjust(1));
         button('center', 1416, 258, 116, '0 dB', a.neutral);
-        button('apply', 1184, 322, 348, 'Apply EQ', a.apply, true);
-        button('dsp-headroom', 1184, 382, 348, config.autoHeadroom ? 'Headroom auto ' + db(effective) : 'Headroom off', a.headroom);
+        button('apply', 1184, 322, 348, s.dspDraft ? 'Apply changes' : 'No changes to apply', a.apply, !!s.dspDraft);
+        button('dsp-headroom', 1184, 382, 348, config.autoHeadroom ? 'Distortion guard ' + db(effective) : 'Distortion guard OFF', a.headroom);
         const streams = recentPcm(s);
         const cp = s.dspStatus && s.dspStatus.carplay, cpRate = cp && cp.filter && cp.filter.rate;
         const rate = (streams.length === 1 && streams[0].sampleRate) || cpRate || 48000;
@@ -89,6 +89,8 @@ function draw(r, t, s, a) {
         text('EQ curve · ' + rate / 1000 + ' kHz', 1157, 94, 17, DIM);
         button('band-reset', 44, 445, 330, 'Reset band', a.resetBand);
         button('bands-flat', 390, 445, 330, 'All bands 0 dB', a.flat);
+        text(s.dspDraft ? 'Changes are not playing yet.' : 'Use this or the BMW equalizer,', 744, 466, 19, s.dspDraft ? AMBER : DIM);
+        text(s.dspDraft ? 'Press Apply changes.' : 'and leave the other one flat.', 744, 490, 19, s.dspDraft ? AMBER : DIM);
         text(fit(r, 'Band ' + (sel + 1) + ': ' + hz(chosen.frequencyHz) + ' · ' + TYPE_LONG[chosen.type || 'peak'] + ' · Q ' + chosen.q.toFixed(1) + ' · ' + db(chosen.gainDb), 374, 18), 1184, 476, 18, DIM);
     } else if (s.page === 1) {
         text('BASS, TREBLE AND BALANCE', 44, 90, 23, DIM, { spacing: 2 });
@@ -126,7 +128,7 @@ function draw(r, t, s, a) {
         button('delete-profile', 44, 410, 335, 'Delete EQ preset', a.profileDelete);
         button('cancel-name', 396, 410, 255, 'Cancel', a.profileCancel);
     } else if (s.page === 2) {
-        text('QUICK PRESETS', 44, 89, 23, DIM, { spacing: 2 });
+        text('EQ PRESETS · YOUR DELAYS STAY THE SAME', 44, 89, 23, DIM, { spacing: 2 });
         s.profiles.forEach((p, i) => {
             const x = 44 + (i % 3) * 513, y = 119 + Math.floor(i / 3) * 141, on = i === s.selected.profile, saved = s.store.state.dspProfiles[p[0]], old = s.store.state.profiles[p[0]];
             panel(x, y, 487, 120); if (on) r.strokeRoundRect(x, y, 487, 120, 18, 2, BLUE);
@@ -135,7 +137,7 @@ function draw(r, t, s, a) {
             target('profile-' + i, x, y, 487, 120, () => a.profile(i));
         });
         button('load', 44, 415, 300, 'Load preview', a.load);
-        button('save', 366, 415, 300, 'Save to selected', a.save);
+        button('save', 366, 415, 300, s.overwrite && Date.now() - s.overwrite.at < 8000 ? 'Tap to replace' : 'Save to selected', a.save);
         button('profile-edit', 688, 415, 300, 'Edit preset', a.profileEdit);
         button('profile-apply', 1115, 415, 442, 'Apply loaded preset', a.apply, true);
     } else if (s.page === 3) {
@@ -178,7 +180,7 @@ function draw(r, t, s, a) {
         const cp = s.dspStatus && s.dspStatus.carplay, f = cp && cp.filter;
         panel(44, 92, 760, 330); panel(828, 92, 730, 330);
         text('CARPLAY FILTER', 73, 136, 23, DIM, { spacing: 1 });
-        const phase = !cp ? 'DSP service 0.5.1 missing' : cp.busy ? 'Switching …' : { active: 'Active', starting: 'Starting …', pending: 'Waiting for restart', error: 'Error', off: 'Off' }[cp.phase] || cp.phase;
+        const phase = !cp ? 'DSP service 0.6.0 missing' : cp.busy ? 'Switching …' : { active: 'Active', starting: 'Starting …', pending: 'Waiting for restart', error: 'Error', off: 'Off' }[cp.phase] || cp.phase;
         const secs = f && f.rate ? Math.round(f.processed_frames / f.rate) + ' s filtered · ' + Math.round(f.bypassed_frames / f.rate) + ' s bypassed' : '--';
         const check = !cp ? '--' : cp.autoOffAt ? 'SWITCHED OFF BY SAFETY CHECK' : !cp.enabled ? 'Off' : cp.bootAttempts ? 'Checking · start ' + cp.bootAttempts + ' of ' + cp.maxBootAttempts : 'No problems so far';
         [['State', cp && cp.enabled ? 'On · ' + phase : phase], ['Safety check', check],
@@ -193,7 +195,7 @@ function draw(r, t, s, a) {
         const note = cp && (cp.reason || cp.error || '').replace('Switched off automatically: ', '');
         (note ? [note] : []).concat(['The filter is loaded before CarPlay at every start',
             'and stays on until you switch it off.', 'Only on/off restarts CarPlay once (about 10 s).',
-            'Delays, EQ and bypass then act at once.', 'Calls, Siri and navigation are not touched. If',
+            'Delay and EQ changes then act at once.', 'Calls, Siri and navigation are not touched. If',
             'CarPlay crashes, the filter switches itself off.']).slice(0, 7).forEach((v, i) => text(fit(r, v, 672, 21), 856, 176 + i * 34, 21, i === 0 && note ? AMBER : DIM));
         const confirm = s.carplayConfirm && Date.now() - s.carplayConfirm.at < 8000;
         button('carplay-toggle', 44, 435, 360, confirm ? 'Tap to confirm' : cp && cp.enabled ? 'Switch CarPlay filter off' : 'Switch CarPlay filter on', a.carplayToggle, !!(cp && cp.enabled) || confirm);
@@ -202,25 +204,25 @@ function draw(r, t, s, a) {
         text('Only while parked', 1000, 468, 20, DIM);
     } else if (s.page === 6) {
         const a0 = Object.assign(DSP.alignDefaults(), (s.dspDraft || s.dspConfig).align), cp = s.dspStatus && s.dspStatus.carplay;
-        const filter = !!(cp && cp.phase === 'active'), running = a0.enabled && s.dspConfig.enabled && filter;
+        const filter = !!(cp && cp.phase === 'active'), on = a0.enabled && s.dspConfig.enabled, running = on && filter;
         const inch = (us) => (Math.abs(us) * 0.0135).toFixed(1) + ' in', num = (us) => (us / 1000).toFixed(2);
         // ---- Status: one line that says what is heard now; tapping a problem leads to its tab ----
         const tripped = cp && cp.autoOffAt && !cp.enabled;
         const state = tripped ? ['Safety check switched the filter off on ' + cp.autoOffAt.slice(0, 10) + ': ' + cp.reason.replace('Switched off automatically: ', ''), 5]
             : !s.dspOnline ? ['The DSP service is not answering', 4] : !filter ? ['Not playing yet: the CarPlay filter is off', 5]
-            : !a0.enabled ? ['Time correction is off: you hear the original timing', 0] : !s.dspConfig.enabled ? ['The DSP is in bypass: nothing is delayed', 2] : ['Time correction is playing in CarPlay music', 0];
+            : !on ? ['Time correction is off: you hear the original timing', 0] : ['Time correction is playing in CarPlay music', 0];
         const warn = state[1] > 0;
         r.roundRect(44, 50, 1514, 44, 12, warn ? '#3a2a12' : running ? '#10283c' : '#0e1724');
         r.strokeRoundRect(44, 50, 1514, 44, 12, 1, warn ? AMBER : running ? BLUE : '#202d3f');
         r.circle(70, 72, 7, warn ? AMBER : running ? BLUE : DIM);
         text(fit(r, state[0], warn ? 1190 : 1430, 22), 92, 80, 22, warn ? AMBER : WHITE);
         if (warn) {
-            text('Open ' + s.tabs[state[1] === 2 ? 0 : state[1]], 1534, 80, 22, WHITE, { align: 'right' });
-            target('time-status', 44, 50, 1514, 44, () => a.open(state[1] === 2 ? 0 : state[1]));
+            text('Open ' + s.tabs[state[1]], 1534, 80, 22, WHITE, { align: 'right' });
+            target('time-status', 44, 50, 1514, 44, () => a.open(state[1]));
         }
         // ---- Car from above, front at the top ----
         panel(44, 106, 400, 322);
-        const on = a0.enabled, lit = (i) => s.timeSelected === i ? '#d4ebff' : on ? BLUE : '#4b5d73';
+        const lit = (i) => s.timeSelected === i ? '#d4ebff' : on ? BLUE : '#4b5d73';
         r.strokeRoundRect(142, 118, 204, 298, 52, 2, '#38465a');
         r.line(164, 178, 324, 178, 2, '#38465a');                                        // windscreen
         r.line(164, 336, 324, 336, 2, '#38465a');                                        // rear window
@@ -295,7 +297,7 @@ function draw(r, t, s, a) {
     s.targets = targets; r.targets = focusTargets;
     const live = recentPcm(s).some((x) => x.lastFilteredAt && Date.now() - x.lastFilteredAt < 3000);
     const cpLive = s.dspStatus && s.dspStatus.carplay && s.dspStatus.carplay.phase === 'active';
-    const badge = s.page === 0 ? !s.dspOnline ? 'DSP OFFLINE' : (live || cpLive) && s.dspConfig.enabled ? 'DSP LIVE' : s.dspConfig.enabled ? 'DSP READY' : 'BYPASS'
+    const badge = s.page === 0 ? !s.dspOnline ? 'DSP OFFLINE' : s.eqOn(s.dspConfig) ? live || cpLive ? 'EQ PLAYING' : 'EQ ON' : 'EQ OFF'
         : s.page === 5 || s.page === 6 ? cpLive ? 'FILTER ON' : 'FILTER OFF' : s.connected ? 'BMW AUDIO' : 'BMW OFFLINE';
     G.frame(r, t, s.tabOrder.map((i) => s.tabs[i]), s.tabOrder.indexOf(s.page), [{ text: s.busy ? 'WORKING' : badge, color: s.dspOnline || s.connected ? BLUE : DIM }]);
 }

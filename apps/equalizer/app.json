@@ -2,7 +2,7 @@
   "id": "equalizer",
   "title": "Time Correction",
   "description": "Time correction (left/right delay and subwoofer alignment) and a 15-band equalizer for CarPlay music.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "vendor": "custom",
   "loggingId": "OA9E",
   "iconGlyph": "EQ",
@@ -58,7 +58,7 @@
         ],
         [
           "BTN_PARAM",
-          "DSP-Parameter"
+          "EQ parameter"
         ],
         [
           "BTN_DEC",
@@ -82,11 +82,11 @@
         ],
         [
           "BTN_DSP_ON",
-          "DSP ON"
+          "EQ on"
         ],
         [
           "BTN_BYPASS",
-          "Bypass"
+          "EQ off"
         ],
         [
           "BTN_SETTINGS",
@@ -151,6 +151,12 @@
           "Software"
         ]
       ]
+    },
+    {
+      "key": "advanced",
+      "label": "Advanced tabs (BMW Sound, Setup)",
+      "type": "bool",
+      "default": false
     }
   ]
 }

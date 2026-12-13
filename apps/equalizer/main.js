@@ -11,7 +11,9 @@ const PROFILE_CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 
 const TABS = ['EQ', 'BMW Sound', 'Presets', 'Setup', 'Diagnostics', 'CarPlay', 'Time'];
 // Tab order on screen (page numbers above stay as they are): Time and CarPlay first.
-const TAB_ORDER = [6, 5, 0, 1, 2, 3, 4];
+// BMW Sound and Setup repeat what iDrive's own sound menu does: only shown with Advanced tabs.
+const TAB_ORDER = [6, 5, 0, 2, 4], TAB_ORDER_ADVANCED = [6, 5, 0, 1, 2, 3, 4];
+const eqOn = (c) => c.enabled && c.eq !== false;
 const TIME_STEP_US = 1e6 / 48000;   // one sample of CarPlay music
 const TIME_STEPS = [[1, '0.02 ms / 1 Hz'], [5, '0.10 ms / 5 Hz'], [24, '0.50 ms / 10 Hz']], HZ_STEPS = [1, 5, 10];
 const PARAMS = ['Gain in dB', 'Frequency in Hz', 'Q / bandwidth', 'Filter type', 'Preamp in dB'];
@@ -25,7 +27,7 @@ const signature = (b) => JSON.stringify([b.id, b.low, b.center, b.high, b.direct
 mgu.run({
     start(ctx) {
         const { ui, log } = ctx, store = new Storage(ctx.dataDir, log, ctx.spec.version), audio = new Audio(ctx.signals, log);
-        const s = { page: 6, tabOrder: TAB_ORDER, selected: { eq: 0, tone: 0, setup: 7, profile: 0 }, current: {}, draft: {}, base: {},
+        const s = { page: 6, tabOrder: ctx.settings && ctx.settings.get('advanced') ? TAB_ORDER_ADVANCED : TAB_ORDER, eqOn, selected: { eq: 0, tone: 0, setup: 7, profile: 0 }, current: {}, draft: {}, base: {},
             snapshot: null, status: 'Connecting to audio …', busy: false, connected: false,
             store, audio, tabs: TABS, profiles: PROFILES, diagnostics: '', targets: [],
             dspOnline: false, dspStatus: null, dspConfig: DSP.defaults(), dspDraft: null, dspBaseRevision: null, dspParameter: 0, timeSelected: 0, timeSteps: TIME_STEPS, timeStepIndex: 1, timeUndo: null,
@@ -37,6 +39,11 @@ mgu.run({
         ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
             statusCarSpeed2(info) { standstillAt = info && info.speedVehicleCentreOfGravity === 0 ? Date.now() : 0; }
         }, null, { pollMs: 2000 }).catch(() => {});
+        if (ctx.settings && ctx.settings.onChange) ctx.settings.onChange(() => {
+            s.tabOrder = ctx.settings.get('advanced') ? TAB_ORDER_ADVANCED : TAB_ORDER;
+            if (s.tabOrder.indexOf(s.page) < 0) page(6);
+            renderLoop && renderLoop.kick();
+        });
         const bindings = () => store.state.bindings;
         const controls = () => C.CONTROLS.filter((c) => c.group === (s.page === 1 ? 'tone' : 'eq'));
         const selected = () => s.page === 3 ? C.CONTROLS[s.selected.setup] : controls()[s.selected[s.page === 1 ? 'tone' : 'eq']];
@@ -112,10 +119,12 @@ mgu.run({
             if (!s.dspDraft) { s.dspDraft = JSON.parse(JSON.stringify(s.dspConfig)); s.dspBaseRevision = s.dspStatus && s.dspStatus.revision; }
             fn(s.dspDraft);
             if (JSON.stringify(s.dspDraft) === JSON.stringify(s.dspConfig)) s.dspDraft = null;
-            message(s.dspDraft ? 'EQ changes ready · press Apply to use them' : 'No pending EQ changes');
+            message(s.dspDraft ? 'EQ changes are not playing yet · press Apply changes' : 'No pending EQ changes');
         }
-        async function applyDsp() {
+        async function applyDsp(asIs) {
             if (!s.dspDraft) return message('No EQ changes to apply.');
+            // Applying an EQ change means wanting to hear it.
+            if (asIs !== true) { s.dspDraft.enabled = true; delete s.dspDraft.eq; }
             if (!s.dspOnline || s.dspBaseRevision === null) throw new Error('DSP service not connected. Install it in MGU Store, then read again.');
             if (statusReading) await statusReading;
             const expected = s.dspBaseRevision;
@@ -125,8 +134,8 @@ mgu.run({
             if (!s.dspOnline || s.dspStatus.revision !== result.revision || JSON.stringify(s.dspConfig) !== JSON.stringify(DSP.migrate(result.config))) throw new Error('DSP did not confirm the settings. Check Diagnostics.');
             const live = (s.dspStatus.streams || []).some((x) => x.lastFilteredAt && Date.now() - x.lastFilteredAt < 3000);
             const carplay = s.dspStatus.carplay && s.dspStatus.carplay.phase === 'active';
-            message(s.dspConfig.enabled ? live || carplay ? 'DSP on · filter active' + (carplay ? ' for CarPlay' : '') : 'DSP on · no audio source connected'
-                : 'Bypass on · sound unchanged');
+            message(!eqOn(s.dspConfig) ? 'EQ off' + (s.dspConfig.enabled ? ' · time correction keeps playing' : '')
+                : live || carplay ? 'EQ on' + (carplay ? ' · playing in CarPlay music' : '') : 'EQ on · switch on the filter in the CarPlay tab to hear it');
         }
         // ---- Time correction: every step is applied at once so it can be tuned by ear ----
         const timeConfig = () => Object.assign(DSP.alignDefaults(), (s.dspDraft || s.dspConfig).align);
@@ -136,14 +145,15 @@ mgu.run({
             const align = timeConfig(); fn(align);
             if (!keepUndo) s.timeUndo = null;
             const next = JSON.parse(JSON.stringify(s.dspConfig)); next.align = align;
-            // Time correction runs inside the DSP: switching it on leaves bypass.
-            if (align.enabled && !(s.dspConfig.align && s.dspConfig.align.enabled)) next.enabled = true;
+            // Time correction and EQ are switched separately; the DSP runs while either is on.
+            const eq = eqOn(s.dspConfig); next.enabled = align.enabled || eq;
+            if (eq) delete next.eq; else next.eq = false;
             const result = await dspRequest({ op: 'set', config: next, expectedRevision: s.dspStatus.revision }, dspOpts);
             s.dspStatus = result; s.dspConfig = DSP.migrate(result.config);
             // A pending EQ draft stays a draft and keeps the new delays.
-            if (s.dspDraft) { s.dspDraft.align = align; s.dspBaseRevision = result.revision; }
+            if (s.dspDraft) { s.dspDraft.align = align; s.dspDraft.enabled = next.enabled; s.dspBaseRevision = result.revision; }
             const cp = result.carplay;
-            message(!align.enabled ? 'Time correction OFF · settings are kept' : !next.enabled ? 'Saved · DSP is in bypass, so nothing is delayed'
+            message(!align.enabled ? 'Time correction OFF · settings are kept' 
                 : cp && cp.phase === 'active' ? 'Time correction ON for CarPlay music' : 'Saved · switch on the filter in the CarPlay tab to hear it');
         }
         const timeGrid = (us, lo) => C.clamp(Math.round(Math.round(us / TIME_STEP_US) * TIME_STEP_US * 100) / 100, lo, DSP.ALIGN_MAX_US);
@@ -165,19 +175,20 @@ mgu.run({
             }, true);
             s.timeUndo = undo ? null : before;
         }
-        const timeToggle = () => timeSet((a) => { a.enabled = !a.enabled; }, true);
+        const timeToggle = () => timeSet((a) => { a.enabled = !(a.enabled && s.dspConfig.enabled); }, true);
         async function setBypass(enabled) {
             if (!s.dspOnline || !s.dspStatus) throw new Error('DSP service not connected. Check Diagnostics.');
             // Explicit bypass buttons commit in one step and include any prepared
             // EQ changes: no hidden second click on "DSP übernehmen" is required.
             const next = JSON.parse(JSON.stringify(s.dspDraft || s.dspConfig));
-            next.enabled = !!enabled;
-            if (!s.dspDraft && s.dspConfig.enabled === !!enabled)
-                return message(enabled ? 'DSP is already on' : 'Bypass is already on');
+            if (enabled) delete next.eq; else next.eq = false;
+            next.enabled = !!enabled || !!(next.align && next.align.enabled);
+            if (!s.dspDraft && eqOn(s.dspConfig) === !!enabled)
+                return message(enabled ? 'EQ is already on' : 'EQ is already off');
             s.dspDraft = next;
             if (s.dspBaseRevision === null || s.dspBaseRevision === undefined)
                 s.dspBaseRevision = s.dspStatus.revision;
-            await applyDsp();
+            await applyDsp(true);
         }
         function stage(id, raw) {
             if (s.busy || store.state.learning) return;
@@ -252,7 +263,7 @@ mgu.run({
                 }
                 if (savedDsp) Object.assign(config, DSP.migrate(config));
                 // Delays belong to the car, not to a sound profile.
-                delete config.align;
+                delete config.align; delete config.eq;
                 if (s.dspConfig.align) config.align = JSON.parse(JSON.stringify(s.dspConfig.align));
                 s.draft = {}; s.base = {}; s.dspBaseRevision = s.dspStatus && s.dspStatus.revision;
                 s.dspDraft = config;
@@ -282,6 +293,11 @@ mgu.run({
             // DSP profile save is independent of an OEM tone-control calibration.
             const slot = PROFILES[s.selected.profile][0];
             if (!/^[123]$/.test(slot)) throw new Error('Choose one of your own preset slots to save.');
+            if (store.state.dspProfiles[slot] && !(s.overwrite && s.overwrite.slot === slot && Date.now() - s.overwrite.at < 8000)) {
+                s.overwrite = { slot, at: Date.now() };
+                return message('This slot already has a preset · save again to replace it');
+            }
+            s.overwrite = null;
             const config = JSON.parse(JSON.stringify(s.dspDraft || s.dspConfig));
             store.update((v) => { v.dspProfiles[slot] = { name: v.dspProfiles[slot] && v.dspProfiles[slot].name, at: new Date().toISOString(), config }; });
             message('EQ preset ' + slot + ' saved');
@@ -355,7 +371,7 @@ mgu.run({
         // ---- CarPlay live EQ ----
         const carplayStatus = () => s.dspStatus && s.dspStatus.carplay;
         async function carplayRequest(action) {
-            if (!s.dspOnline || !carplayStatus()) throw new Error('DSP service 0.5.1 not connected. Update it in MGU Store.');
+            if (!s.dspOnline || !carplayStatus()) throw new Error('DSP service 0.6.0 not connected. Update it in MGU Store.');
             if (Date.now() - standstillAt > 4500) throw new Error('Only while parked: CarPlay has to restart briefly.');
             if (!s.carplayConfirm || s.carplayConfirm.action !== action || Date.now() - s.carplayConfirm.at > 8000) {
                 s.carplayConfirm = { action, at: Date.now() };
@@ -365,7 +381,7 @@ mgu.run({
             message(action === 'disable' ? 'Switching CarPlay filter off · CarPlay is restarting …' : 'Switching CarPlay filter on · CarPlay is restarting …');
             s.dspStatus = await dspRequest({ op: 'carplay', action }, Object.assign({}, dspOpts, { timeout: 60000 }));
             const cp = carplayStatus();
-            message(cp.phase === 'active' ? 'CarPlay filter active · DSP ON / BYPASS act on CarPlay music at once'
+            message(cp.phase === 'active' ? 'CarPlay filter active · Time and EQ changes now act at once'
                 : cp.enabled ? 'CarPlay filter on · ' + (cp.error || 'wartet') : 'CarPlay filter off · CarPlay runs unmodified');
         }
         function carplayToggle() { const cp = carplayStatus(); return carplayRequest(cp && cp.enabled ? 'disable' : 'enable'); }
@@ -420,7 +436,7 @@ mgu.run({
             detectSave: () => run(detectSave), detectCancel: () => run(async () => detectCancel()),
             gain(i, db) { editDsp((v) => { v.bands[i].gainDb = C.clamp(Math.round(db * 2) / 2, -12, 12); }); },
             parameter() { s.dspParameter = (s.dspParameter + 1) % PARAMS.length; message('EQ control: ' + PARAMS[s.dspParameter]); },
-            toggleDsp() { return run(async () => setBypass(!s.dspConfig.enabled)); },
+            toggleDsp() { return run(async () => setBypass(!eqOn(s.dspConfig))); },
             dspOn() { return run(async () => setBypass(true)); },
             dspBypass() { return run(async () => setBypass(false)); },
             profileEdit: editProfile, profileCancel() { s.profileEdit = null; labels(); renderLoop.kick(); }, profileName: () => run(async () => saveName()),
@@ -468,9 +484,9 @@ mgu.run({
             else { s.busy = false; adjust(1); s.busy = true; }
         }));
         ui.onClick('BTN_APPLY', () => run(primary));
-        ui.onClick('BTN_PAGE', () => page(TAB_ORDER[(TAB_ORDER.indexOf(s.page) + 1) % TAB_ORDER.length]));
+        ui.onClick('BTN_PAGE', () => page(s.tabOrder[(s.tabOrder.indexOf(s.page) + 1) % s.tabOrder.length]));
         ui.onClick('BTN_REFRESH', () => run(async () => { await read(); message(s.page === 0 ? s.dspOnline ? 'EQ settings read' : 'DSP service not available · check it in MGU Store' : s.connected ? 'Current BMW sound values read' : 'No answer from BMW audio · check Diagnostics'); }));
-        ctx.onTab((i) => page(TAB_ORDER[i]));
+        ctx.onTab((i) => page(s.tabOrder[i]));
         ctx.onTap((x, y) => {
             if (s.busy) return;
             const hit = s.targets.slice().reverse().find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);

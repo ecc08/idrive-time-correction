@@ -47,6 +47,8 @@ function validate(v) {
     }) };
     // Absent in configurations written before 0.5.0.
     if (v.align !== undefined) out.align = validateAlign(v.align);
+    if (v.eq !== undefined && typeof v.eq !== 'boolean') throw new Error('Invalid DSP configuration');
+    if (v.eq === false) out.eq = false;
     return out;
 }
 // Seven-band configurations (service and app before 0.3.0) move onto the 15-band
@@ -102,7 +104,12 @@ function response(v, rate, hz) {
 // 20 Hz .. 20 kHz plus every band centre at 48 kHz). The C filter
 // (experiments/carplay_alsa/eq_dsp.c) computes the identical value. Sample
 // saturation below still bounds transient peaks; it is counted, not hidden.
+// eq: false keeps the EQ settings but plays them flat, so time correction can run alone.
+function effective(v) {
+    return v.eq !== false ? v : Object.assign({}, v, { preampDb: 0, bands: v.bands.map((b) => Object.assign({}, b, { gainDb: 0 })) });
+}
 function headroom(v) {
+    v = effective(v);
     if (!v.autoHeadroom) return v.preampDb;
     const base = v.preampDb - (alignSplits(v.align) ? ALIGN_HEADROOM_DB : 0);
     let peak = 0;
@@ -140,7 +147,7 @@ class Align {
 }
 class Bank {
     constructor(config, rate, channels) {
-        this.config = config; this.enabled = config.enabled; this.gain = Math.pow(10, headroom(config) / 20);
+        config = effective(config); this.config = config; this.enabled = config.enabled; this.gain = Math.pow(10, headroom(config) / 20);
         this.coefficients = config.bands.map((b) => coefficients(rate, b)); this.count = this.coefficients.length;
         this.align = config.align && config.align.enabled ? new Align(config.align, rate) : null;
         this.z1 = new Float64Array(channels * this.count); this.z2 = new Float64Array(channels * this.count);
@@ -213,4 +220,4 @@ class Processor {
     stats() { return { sampleRate: this.rate, channels: this.channels, format: 's16le', frames: this.frames, filteredFrames: this.filteredFrames, clippedSamples: this.clipped,
         peakIn: this.peakIn, peakOut: this.peakOut, enabled: this.current.enabled, effectivePreampDb: headroom(this.current.config) }; }
 }
-module.exports = { ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, FREQUENCIES, LEGACY_FREQUENCIES, TYPES, MAX_BANDS, clone, defaults, validate, migrate, coefficients, peaking, magnitude, response, headroom, Processor };
+module.exports = { effective, ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, FREQUENCIES, LEGACY_FREQUENCIES, TYPES, MAX_BANDS, clone, defaults, validate, migrate, coefficients, peaking, magnitude, response, headroom, Processor };

@@ -53,6 +53,7 @@ async function main() {
         (hu.display.pageTargets || []).forEach((q) => assert.equal(typeof q.run, 'function', 'controller target ' + q.key));
     };
     try {
+        assert.equal(hu.settings.get('advanced'), false, 'simple tabs by default'); hu.settings.values.advanced = true;
         hu.start(); await wait(100);
         await press('BTN_REFRESH'); assert.equal(p.state.writes.length, 0);
         // ---- Time correction: opens first, every step is applied at once ----
@@ -108,7 +109,9 @@ async function main() {
         await press('BTN_PARAM'); await press('BTN_PARAM');   // back to Gain
         // Immediate enable/disable must persist without separately pressing Apply.
         await target('dsp-on'); assert.equal(dsp.config.enabled, true, 'DSP ON must commit immediately');
-        await target('dsp-bypass'); assert.equal(dsp.config.enabled, false, 'BYPASS must commit immediately');
+        assert.equal(dsp.config.eq, undefined);
+        await target('dsp-bypass'); assert.equal(dsp.config.eq, false, 'EQ OFF must commit immediately');
+        assert.equal(dsp.config.enabled, true, 'EQ OFF never stops time correction'); assert.equal(dsp.config.align.enabled, true);
         // ---- BMW sound: automatic detection, read-only ----
         await tab(3);
         await shot('setup-idle');
@@ -134,6 +137,9 @@ async function main() {
         await shot('presets');
         await press('BTN_NEXT'); await press('BTN_NEXT'); await press('BTN_NEXT');
         await press('BTN_DEC'); assert.equal(state().dspProfiles['1'].config.bands.length, 15);
+        const savedAt = state().dspProfiles['1'].at; await wait(5);
+        await press('BTN_DEC'); assert.equal(state().dspProfiles['1'].at, savedAt, 'replacing a preset needs a second press');
+        await press('BTN_DEC'); assert.notEqual(state().dspProfiles['1'].at, savedAt);
         await press('BTN_PROFILE_EDIT'); await press('BTN_INC'); await press('BTN_APPLY');
         assert.equal(state().dspProfiles['1'].name, 'Qreset 1');
         const altered = JSON.parse(JSON.stringify(dsp.config)); altered.bands[0].gainDb = 6; dsp.set(altered, dsp.revision);
@@ -169,6 +175,12 @@ async function main() {
         const diagnostic = JSON.parse(fs.readFileSync(path.join(dataDir, 'equalizer-diagnostics.json')));
         assert.equal(diagnostic.app, 'equalizer'); assert(!JSON.stringify(diagnostic).includes('VIN'));
         await shot('diagnostics');
+        // ---- Simple mode: Time, CarPlay, EQ, Presets, Diagnostics ----
+        await tab(3); hu.settings.set('advanced', false); await shot('simple-time');   // a hidden tab falls back to Time
+        await press('BTN_PAGE'); await press('BTN_PAGE'); await shot('simple-eq');
+        await press('BTN_INC'); await shot('simple-eq-pending');
+        await press('BTN_PAGE'); await press('BTN_NEXT'); await press('BTN_PAGE'); await press('BTN_PAGE'); await hu.loopFn();
+        await target('time-toggle'); await wait(20); await target('time-toggle'); await wait(20); assert.equal(dsp.config.align.enabled, true);
         assert(new Storage(dataDir, { warn() {} }).state.bindings.bass);
         console.log('PASS UI: 15 bands with frequency/Q/type/preamp, bypass, automatic BMW detection without writes, BMW-Klang, DSP profiles, CarPlay switch with standstill and confirmation, export, controller targets and persistence');
         console.log('UI preview files: ' + out);

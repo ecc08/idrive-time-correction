@@ -75,7 +75,12 @@ function magnitude(c, rate, hz) {
 function response(v, rate, hz) {
     return v.bands.reduce((db, b) => b.gainDb ? db + 20 * Math.log10(magnitude(coefficients(rate, b), rate, hz)) : db, 0);
 }
+// eq: false keeps the EQ settings but plays them flat, so time correction can run alone.
+function effective(v) {
+    return v.eq !== false ? v : Object.assign({}, v, { preampDb: 0, bands: v.bands.map((b) => Object.assign({}, b, { gainDb: 0 })) });
+}
 function headroom(v) {
+    v = effective(v);
     if (!v.autoHeadroom) return v.preampDb;
     const base = v.preampDb - (alignSplits(v.align) ? ALIGN_HEADROOM_DB : 0);
     let peak = 0;
@@ -165,4 +170,4 @@ class PcmFilter extends Transform {
     }
     _destroy(error, callback) { this.close(); this.pending = null; callback(error); }
 }
-module.exports = { ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, defaults, migrate, coefficients, magnitude, response, headroom, FREQUENCIES, FREQ_STEPS, TYPES, MAX_BANDS, request, PcmFilter, RUNTIME };
+module.exports = { effective, ALIGN_MAX_US, alignDefaults, alignDelays, alignSplits, defaults, migrate, coefficients, magnitude, response, headroom, FREQUENCIES, FREQ_STEPS, TYPES, MAX_BANDS, request, PcmFilter, RUNTIME };

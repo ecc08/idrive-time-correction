@@ -5,7 +5,7 @@
       "id": "equalizer",
       "kind": "app",
       "title": "Time Correction",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "path": "apps/equalizer",
       "icon": "icon.png",
       "mguHmi": [
@@ -14,7 +14,7 @@
       "requires": {
         "idrive7-renderd": "2.1.6",
         "mgu-inputgate": "1.0.0",
-        "mgu-equalizer-dsp": "0.5.1"
+        "mgu-equalizer-dsp": "0.6.0"
       },
       "build": {
         "python": "tools/build_store_app.py",
@@ -29,7 +29,7 @@
       "id": "mgu-equalizer-dsp",
       "kind": "tool",
       "title": "Equalizer PCM DSP",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "path": "native/equalizer-dsp",
       "mguHmi": [
         "ID7"
